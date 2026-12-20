@@ -777,6 +777,21 @@ class ChatSession:
             print(f"\n{DIM}Tip: Use /publish before /quit to save your playlist.{RESET}")
 
 
+def _discard_partial_venv() -> None:
+    """Remove a venv that setup did not finish, so the next run sets it up again.
+
+    Setup runs only when the venv folder is missing. A half-built one would
+    otherwise make every later run start without its packages.
+    """
+    try:
+        shutil.rmtree(VENV_DIR)
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        logger.warning(f"Could not remove the unfinished venv at {VENV_DIR}: {e}")
+        print(f"{YELLOW}Warning: remove {VENV_DIR} by hand before running again.{RESET}")
+
+
 def ensure_venv():
     """Ensure virtual environment exists and is activated."""
     os.makedirs(BASE_DIR, exist_ok=True)
@@ -802,28 +817,25 @@ def ensure_venv():
             if not os.path.exists(pip_path):
                 raise FileNotFoundError(f"pip not found at {pip_path}")
             
-            # Install runtime dependencies from requirements.txt if available
-            script_dir = os.path.dirname(os.path.abspath(__file__))
+            # Install runtime dependencies from requirements.txt. The command in
+            # ~/local/bin is a symlink, so resolve it to find the file beside
+            # the real main.py.
+            script_dir = os.path.dirname(os.path.realpath(__file__))
             requirements_file = os.path.join(script_dir, "requirements.txt")
-            if os.path.exists(requirements_file):
-                logger.info("Installing dependencies from requirements.txt")
-                subprocess.run(
-                    [pip_path, "install", "-r", os.path.abspath(requirements_file)],
-                    check=True,
-                    capture_output=True,
-                    timeout=600,  # 10 minute timeout
-                    shell=False  # Explicit: never use shell
+            # Its exact versions are the ones CI tests. Without it the tool would
+            # get whatever is newest, so it stops instead.
+            if not os.path.exists(requirements_file):
+                raise FileNotFoundError(
+                    f"{requirements_file} is missing. Run install.sh again to restore it."
                 )
-            else:
-                # Fallback to hardcoded dependencies
-                runtime_deps = ["google-genai", "tidalapi"]
-                subprocess.run(
-                    [pip_path, "install"] + runtime_deps,
-                    check=True,
-                    capture_output=True,
-                    timeout=600,
-                    shell=False  # Explicit: never use shell
-                )
+            logger.info("Installing dependencies from requirements.txt")
+            subprocess.run(
+                [pip_path, "install", "-r", os.path.abspath(requirements_file)],
+                check=True,
+                capture_output=True,
+                timeout=600,  # 10 minute timeout
+                shell=False  # Explicit: never use shell
+            )
             
             # Install the pinned test tools if requirements-dev.txt exists. It
             # pins every package with its hashes, and pip refuses any other file.
@@ -849,14 +861,17 @@ def ensure_venv():
         except subprocess.TimeoutExpired:
             logger.error("Venv creation timed out")
             print(f"{RED}Error: Environment setup timed out.{RESET}")
+            _discard_partial_venv()
             sys.exit(1)
         except subprocess.CalledProcessError as e:
             logger.error(f"Failed to create venv: {e}")
             print(f"{RED}Error: Failed to initialize environment.{RESET}")
+            _discard_partial_venv()
             sys.exit(1)
         except FileNotFoundError as e:
             logger.error(f"Required file not found: {e}")
             print(f"{RED}Error: {e}{RESET}")
+            _discard_partial_venv()
             sys.exit(1)
     
     # Re-execute in venv if not already there

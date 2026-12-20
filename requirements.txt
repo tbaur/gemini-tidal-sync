@@ -1,5 +1,6 @@
-# Runtime dependencies for gemini-tidal-sync
-# Python 3.12+ required
-
-google-genai>=0.2.0,<1.0.0
-tidalapi>=0.7.0,<1.0.0
+# Runtime dependencies for gemini-tidal-sync. Python 3.12+ required.
+#
+# Exact versions, so the tool runs with what CI tested. install.sh and the
+# first run of main.py install these. Dependabot proposes updates.
+google-genai==3.11.1
+tidalapi==0.9.0

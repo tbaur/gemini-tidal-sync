@@ -2,6 +2,8 @@
 
 import os
 import subprocess
+from pathlib import Path
+from typing import Callable, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,14 +11,14 @@ import pytest
 import main
 
 
-def test_a_failed_test_tool_install_does_not_stop_the_tool(tmp_path):
+def test_a_failed_test_tool_install_does_not_stop_the_tool(tmp_path: Path) -> None:
     base = tmp_path / "install"
     base.mkdir()
     (base / "requirements-dev.txt").write_text("pytest==9.2.0 --hash=sha256:00\n")
     venv = base / ".venv"
-    calls = []
+    calls: list[list[str]] = []
 
-    def fake_run(argv, **kwargs):
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append(argv)
         if argv[1:3] == ["-m", "venv"]:
             (venv / "bin").mkdir(parents=True)
@@ -30,7 +32,7 @@ def test_a_failed_test_tool_install_does_not_stop_the_tool(tmp_path):
     with patch.object(main, "BASE_DIR", str(base)), \
          patch.object(main, "VENV_DIR", str(venv)), \
          patch.object(main, "logger", MagicMock()), \
-         patch.object(main.subprocess, "run", side_effect=fake_run), \
+         patch.object(subprocess, "run", side_effect=fake_run), \
          pytest.raises(SystemExit) as stopped:
         main.ensure_venv()
 
@@ -39,8 +41,15 @@ def test_a_failed_test_tool_install_does_not_stop_the_tool(tmp_path):
     assert calls[-1][0] == os.path.join(str(venv), "bin", "python")
 
 
-def _fake_pip(venv, calls, fail=None):
-    def fake_run(argv, **kwargs):
+FakeRun = Callable[..., subprocess.CompletedProcess[str]]
+
+
+def _fake_pip(
+    venv: Path,
+    calls: list[list[str]],
+    fail: Optional[Callable[[list[str]], bool]] = None,
+) -> FakeRun:
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append(argv)
         if argv[1:3] == ["-m", "venv"]:
             (venv / "bin").mkdir(parents=True)
@@ -53,20 +62,20 @@ def _fake_pip(venv, calls, fail=None):
     return fake_run
 
 
-def test_setup_installs_the_pinned_runtime_versions(tmp_path):
+def test_setup_installs_the_pinned_runtime_versions(tmp_path: Path) -> None:
     base = tmp_path / "install"
     base.mkdir()
     venv = base / ".venv"
     script_dir = tmp_path / "app"
     script_dir.mkdir()
     (script_dir / "requirements.txt").write_text("google-genai==3.11.1\n")
-    calls = []
+    calls: list[list[str]] = []
 
     with patch.object(main, "BASE_DIR", str(base)), \
          patch.object(main, "VENV_DIR", str(venv)), \
          patch.object(main, "__file__", str(script_dir / "main.py")), \
          patch.object(main, "logger", MagicMock()), \
-         patch.object(main.subprocess, "run", side_effect=_fake_pip(venv, calls)), \
+         patch.object(subprocess, "run", side_effect=_fake_pip(venv, calls)), \
          pytest.raises(SystemExit):
         main.ensure_venv()
 
@@ -76,19 +85,19 @@ def test_setup_installs_the_pinned_runtime_versions(tmp_path):
     assert not any("google-genai" in argv or "tidalapi" in argv for argv in calls)
 
 
-def test_setup_stops_and_cleans_up_without_requirements(tmp_path):
+def test_setup_stops_and_cleans_up_without_requirements(tmp_path: Path) -> None:
     base = tmp_path / "install"
     base.mkdir()
     venv = base / ".venv"
     script_dir = tmp_path / "app"
     script_dir.mkdir()
-    calls = []
+    calls: list[list[str]] = []
 
     with patch.object(main, "BASE_DIR", str(base)), \
          patch.object(main, "VENV_DIR", str(venv)), \
          patch.object(main, "__file__", str(script_dir / "main.py")), \
          patch.object(main, "logger", MagicMock()), \
-         patch.object(main.subprocess, "run", side_effect=_fake_pip(venv, calls)), \
+         patch.object(subprocess, "run", side_effect=_fake_pip(venv, calls)), \
          pytest.raises(SystemExit) as stopped:
         main.ensure_venv()
 
@@ -98,21 +107,21 @@ def test_setup_stops_and_cleans_up_without_requirements(tmp_path):
     assert not any(argv[0].endswith("/bin/pip") for argv in calls)
 
 
-def test_a_failed_runtime_install_removes_the_unfinished_venv(tmp_path):
+def test_a_failed_runtime_install_removes_the_unfinished_venv(tmp_path: Path) -> None:
     base = tmp_path / "install"
     base.mkdir()
     venv = base / ".venv"
     script_dir = tmp_path / "app"
     script_dir.mkdir()
     (script_dir / "requirements.txt").write_text("google-genai==3.11.1\n")
-    calls = []
+    calls: list[list[str]] = []
     runtime_fails = _fake_pip(venv, calls, fail=lambda argv: "-r" in argv and "--require-hashes" not in argv)
 
     with patch.object(main, "BASE_DIR", str(base)), \
          patch.object(main, "VENV_DIR", str(venv)), \
          patch.object(main, "__file__", str(script_dir / "main.py")), \
          patch.object(main, "logger", MagicMock()), \
-         patch.object(main.subprocess, "run", side_effect=runtime_fails), \
+         patch.object(subprocess, "run", side_effect=runtime_fails), \
          pytest.raises(SystemExit) as stopped:
         main.ensure_venv()
 
@@ -120,7 +129,7 @@ def test_a_failed_runtime_install_removes_the_unfinished_venv(tmp_path):
     assert not venv.exists()
 
 
-def test_setup_finds_requirements_through_the_command_symlink(tmp_path):
+def test_setup_finds_requirements_through_the_command_symlink(tmp_path: Path) -> None:
     # install.sh puts main.py and requirements.txt in one folder and links the
     # command to main.py from ~/local/bin.
     base = tmp_path / "install"
@@ -132,13 +141,13 @@ def test_setup_finds_requirements_through_the_command_symlink(tmp_path):
     bin_dir.mkdir()
     command = bin_dir / "gemini-tidal-sync"
     command.symlink_to(base / "main.py")
-    calls = []
+    calls: list[list[str]] = []
 
     with patch.object(main, "BASE_DIR", str(base)), \
          patch.object(main, "VENV_DIR", str(venv)), \
          patch.object(main, "__file__", str(command)), \
          patch.object(main, "logger", MagicMock()), \
-         patch.object(main.subprocess, "run", side_effect=_fake_pip(venv, calls)), \
+         patch.object(subprocess, "run", side_effect=_fake_pip(venv, calls)), \
          pytest.raises(SystemExit) as stopped:
         main.ensure_venv()
 

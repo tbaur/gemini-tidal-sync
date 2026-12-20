@@ -21,7 +21,8 @@ import sys
 import time
 import logging
 import threading
-from typing import Callable, TypeVar, Optional, Any, Tuple
+from types import FrameType
+from typing import Callable, NoReturn, Optional, ParamSpec, Tuple, TypeVar
 from functools import wraps
 from collections import deque
 from datetime import datetime, timedelta
@@ -34,6 +35,7 @@ from constants import (
 )
 
 T = TypeVar('T')
+P = ParamSpec('P')
 
 def setup_logging(debug: bool = False) -> logging.Logger:
     """Configure and return logger."""
@@ -70,8 +72,8 @@ def setup_logging(debug: bool = False) -> logging.Logger:
 def retry_with_backoff(
     max_retries: int = MAX_RETRIES,
     base_delay: float = RETRY_DELAY_BASE,
-    exceptions: tuple = (Exception,)
-) -> Callable:
+    exceptions: tuple[type[BaseException], ...] = (Exception,)
+) -> Callable[[Callable[P, T]], Callable[P, T]]:
     """
     Decorator to retry function calls with exponential backoff.
     
@@ -80,10 +82,10 @@ def retry_with_backoff(
         base_delay: Base delay in seconds for exponential backoff
         exceptions: Tuple of exceptions to catch and retry on
     """
-    def decorator(func: Callable[..., T]) -> Callable[..., T]:
+    def decorator(func: Callable[P, T]) -> Callable[P, T]:
         @wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> T:
-            last_exception = None
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
+            last_exception: Optional[BaseException] = None
             for attempt in range(max_retries):
                 try:
                     return func(*args, **kwargs)
@@ -98,7 +100,7 @@ def retry_with_backoff(
         return wrapper
     return decorator
 
-def validate_config(config: dict) -> tuple[bool, Optional[str]]:
+def validate_config(config: object) -> tuple[bool, Optional[str]]:
     """
     Validate configuration structure.
     
@@ -111,10 +113,11 @@ def validate_config(config: dict) -> tuple[bool, Optional[str]]:
     if 'GEMINI' not in config:
         return False, "Missing 'GEMINI' section in config"
     
-    if 'API_KEY' not in config['GEMINI']:
+    gemini = config['GEMINI']
+    if not isinstance(gemini, dict) or 'API_KEY' not in gemini:
         return False, "Missing 'GEMINI.API_KEY' in config"
     
-    api_key = config['GEMINI']['API_KEY']
+    api_key = gemini['API_KEY']
     if not api_key or not isinstance(api_key, str) or len(api_key) < 10:
         return False, "Invalid or missing Gemini API key"
     
@@ -164,7 +167,7 @@ def print_track_row(track_title: str, track_artist: str, track_album: str,
     sys.stdout.flush()
 
 
-def validate_query(query: str) -> tuple[bool, Optional[str]]:
+def validate_query(query: object) -> tuple[bool, Optional[str]]:
     """
     Validate and sanitize user query input.
     
@@ -214,7 +217,7 @@ def set_config_permissions(file_path: str) -> None:
 class RateLimiter:
     """Simple token bucket rate limiter."""
     
-    def __init__(self, max_requests: int = RATE_LIMIT_REQUESTS_PER_MINUTE, window_seconds: int = 60):
+    def __init__(self, max_requests: int = RATE_LIMIT_REQUESTS_PER_MINUTE, window_seconds: float = 60) -> None:
         """
         Initialize rate limiter.
         
@@ -224,7 +227,7 @@ class RateLimiter:
         """
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self.requests: deque = deque()
+        self.requests: deque[datetime] = deque()
         self.lock = threading.Lock()
     
     def acquire(self) -> bool:
@@ -269,7 +272,7 @@ class RateLimiter:
 _rate_limiter = RateLimiter()
 
 
-def rate_limit(func: Callable[..., T]) -> Callable[..., T]:
+def rate_limit(func: Callable[P, T]) -> Callable[P, T]:
     """
     Decorator to rate limit function calls.
     
@@ -280,13 +283,15 @@ def rate_limit(func: Callable[..., T]) -> Callable[..., T]:
         Wrapped function with rate limiting
     """
     @wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> T:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
         _rate_limiter.wait_if_needed()
         return func(*args, **kwargs)
     return wrapper
 
 
-def with_timeout(timeout_seconds: float = API_TIMEOUT_SECONDS):
+def with_timeout(
+    timeout_seconds: float = API_TIMEOUT_SECONDS,
+) -> Callable[[Callable[P, T]], Callable[P, T]]:
     """
     Decorator to add timeout to function calls.
     
@@ -296,12 +301,12 @@ def with_timeout(timeout_seconds: float = API_TIMEOUT_SECONDS):
     Returns:
         Decorator function
     """
-    def decorator(func: Callable[..., T]) -> Callable[..., T]:
+    def decorator(func: Callable[P, T]) -> Callable[P, T]:
         @wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> T:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
             import signal
             
-            def timeout_handler(signum: int, frame: Any) -> None:
+            def timeout_handler(signum: int, frame: Optional[FrameType]) -> None:
                 raise TimeoutError(f"Operation timed out after {timeout_seconds} seconds")
             
             # Set signal handler (Unix only)
@@ -322,7 +327,7 @@ def with_timeout(timeout_seconds: float = API_TIMEOUT_SECONDS):
     return decorator
 
 
-def safe_json_load(file_path: str, max_size_bytes: int = MAX_JSON_SIZE_BYTES) -> dict:
+def safe_json_load(file_path: str, max_size_bytes: int = MAX_JSON_SIZE_BYTES) -> dict[str, object]:
     """
     Safely load JSON file with size validation.
     
@@ -412,7 +417,7 @@ def handle_error_with_exit(
     logger: Optional[logging.Logger] = None,
     exit_code: int = 1,
     debug: bool = False
-) -> None:
+) -> NoReturn:
     """
     Common error handling pattern: log, print, and exit.
     
@@ -434,7 +439,7 @@ def handle_error_with_raise(
     message: str,
     logger: Optional[logging.Logger] = None,
     debug: bool = False
-) -> None:
+) -> NoReturn:
     """
     Common error handling pattern: log, print, and raise.
     

@@ -17,7 +17,7 @@ Metrics collection and reporting for gemini-tidal-sync operations.
 """
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional
 from collections import defaultdict
 
 from constants import BOLD, GREEN, YELLOW, CYAN, BLUE, MAGENTA, RED, RESET, DIM
@@ -33,7 +33,7 @@ class OperationMetrics:
     items_processed: int = 0
     items_succeeded: int = 0
     items_failed: int = 0
-    additional_stats: Dict[str, Any] = field(default_factory=dict)
+    additional_stats: Dict[str, object] = field(default_factory=dict)
     
     @property
     def duration(self) -> float:
@@ -53,7 +53,7 @@ class OperationMetrics:
 class MetricsCollector:
     """Collects and reports metrics for operations."""
     
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize metrics collector."""
         self.operations: List[OperationMetrics] = []
         self.current_operation: Optional[OperationMetrics] = None
@@ -76,7 +76,7 @@ class MetricsCollector:
         self.operations.append(metrics)
         return metrics
     
-    def end_operation(self, success: bool = True, error: Optional[str] = None):
+    def end_operation(self, success: bool = True, error: Optional[str] = None) -> None:
         """
         End the current operation.
         
@@ -90,7 +90,7 @@ class MetricsCollector:
             self.current_operation.error_message = error
             self.current_operation = None
     
-    def update_items(self, processed: int = 0, succeeded: int = 0, failed: int = 0):
+    def update_items(self, processed: int = 0, succeeded: int = 0, failed: int = 0) -> None:
         """
         Update item counts for current operation.
         
@@ -104,7 +104,7 @@ class MetricsCollector:
             self.current_operation.items_succeeded = succeeded
             self.current_operation.items_failed = failed
     
-    def add_stat(self, key: str, value: any):
+    def add_stat(self, key: str, value: object) -> None:
         """
         Add additional statistic to current operation.
         
@@ -119,7 +119,7 @@ class MetricsCollector:
         """Get total duration of all operations."""
         return sum(op.duration for op in self.operations)
     
-    def print_summary(self):
+    def print_summary(self) -> None:
         """Print comprehensive metrics summary."""
         if not self.operations:
             return

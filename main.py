@@ -20,6 +20,7 @@ Target: macOS Native (Python 3.12+)
 """
 import argparse
 import json
+import logging
 import os
 import re
 import readline  # Enables up-arrow history and line editing in input()
@@ -30,7 +31,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, asdict
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Dict, List, NotRequired, Optional, TypedDict
 
 # Add script directory to Python path for imports
 _script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +44,7 @@ from constants import (
     DEFAULT_LIMIT, CHAT_DEFAULT_LIMIT, MAX_WORKERS, HIGH_CONFIDENCE_SCORE,
     GEMINI_MODEL, AVAILABLE_MODELS, GEMINI_THINKING_LEVEL,
     TrackResolutionStatus, API_TIMEOUT_SECONDS,
-    MAX_CONFIG_SIZE_BYTES, MAX_JSON_SIZE_BYTES, APP_SLUG, APP_TITLE
+    MAX_CONFIG_SIZE_BYTES, MAX_JSON_SIZE_BYTES, APP_SLUG, APP_TITLE, LOGGER_NAME
 )
 from utils import (
     setup_logging, validate_config, retry_with_backoff, format_track_signal, print_track_row,
@@ -61,7 +62,13 @@ if TYPE_CHECKING:
     # Only for annotations. The engine imports tidalapi, which main loads late.
     from tidal_engine import TidalProvider
 
-logger = None  # Will be initialized in main()
+logger: Optional[logging.Logger] = None  # Will be initialized in main()
+
+
+def _active_logger() -> logging.Logger:
+    """Return the logger that main() set up, or the same named logger before that."""
+    return logger if logger is not None else logging.getLogger(LOGGER_NAME)
+
 
 @dataclass
 class Track:
@@ -76,16 +83,23 @@ class Track:
     quality: str = "N/A"
     latency_ms: float = 0.0
 
-def print_help():
+
+class ChatTurn(TypedDict):
+    """One turn of a chat session, as kept in its history."""
+    role: str
+    content: str
+    tracks: NotRequired[List[Dict[str, object]]]
+
+def print_help() -> None:
     """Display simplified help."""
     # Use fixed-width formatting for consistent alignment
     cmd_width = 20  # Width for command column
     opt_width = 22  # Width for option column
     
-    def cmd(name, desc):
+    def cmd(name: str, desc: str) -> str:
         return f"    {CYAN}{name:{cmd_width}}{RESET}{desc}"
     
-    def opt(name, desc):
+    def opt(name: str, desc: str) -> str:
         return f"    {name:{opt_width}}{desc}"
     
     print(f"""
@@ -122,7 +136,7 @@ def print_help():
 class MusicCurator:
     """AI-powered music curator using Gemini."""
     
-    def __init__(self, cfg: dict, model: str = GEMINI_MODEL, debug: bool = False):
+    def __init__(self, cfg: Dict[str, object], model: str = GEMINI_MODEL, debug: bool = False) -> None:
         """
         Initialize curator with configuration.
         
@@ -138,8 +152,9 @@ class MusicCurator:
         
         try:
             from google import genai
-            api_key = cfg.get('GEMINI', {}).get('API_KEY')
-            if not api_key:
+            gemini_cfg = cfg.get('GEMINI')
+            api_key = gemini_cfg.get('API_KEY') if isinstance(gemini_cfg, dict) else None
+            if not api_key or not isinstance(api_key, str):
                 raise ValueError("Gemini API key not found in configuration")
             self.client = genai.Client(api_key=api_key)
             if logger:
@@ -155,7 +170,7 @@ class MusicCurator:
 
     @rate_limit
     @retry_with_backoff(max_retries=3, exceptions=(Exception,))
-    def _generate_track_list(self, query: str, limit: int, metrics: Optional[MetricsCollector] = None) -> List[dict]:
+    def _generate_track_list(self, query: str, limit: int, metrics: Optional[MetricsCollector] = None) -> List[object]:
         """Generate track list from AI query."""
         from google.genai import types
         
@@ -170,11 +185,6 @@ class MusicCurator:
                 "If the query is ambiguous or no tracks are found, explain why briefly."
             )
             # Build config with Gemini 3 features if applicable
-            config_params = {
-                "tools": [tool],
-                "temperature": 0.3
-            }
-            
             # Note: ThinkingConfig with thinking_level is not yet stable in google-genai
             # Omitting for now to ensure compatibility across versions
             if self.is_gemini_3 and logger:
@@ -183,7 +193,7 @@ class MusicCurator:
             resp = self.client.models.generate_content(
                 model=self.model,
                 contents=prompt,
-                config=types.GenerateContentConfig(**config_params)
+                config=types.GenerateContentConfig(tools=[tool], temperature=0.3)
             )
             
             spinner.stop(f"{GREEN}✓{RESET} AI query completed")
@@ -256,7 +266,7 @@ class MusicCurator:
             print(f"{DIM}No tracks found matching your query.{RESET}\n")
             return []
         
-        validated = []
+        validated: List[Track] = []
         validated_lock = threading.Lock()
         failed_count = 0
         total_candidates = len(candidates)
@@ -279,14 +289,20 @@ class MusicCurator:
         
         spinner.stop()  # Stop spinner once table header is shown
         
-        def process_candidate(candidate: dict) -> Optional[Track]:
+        def process_candidate(candidate: object) -> Optional[Track]:
             """Process a single candidate track."""
             try:
+                # The candidates are JSON from the AI response.
+                if not isinstance(candidate, dict):
+                    if logger:
+                        logger.warning(f"Invalid candidate: {candidate}")
+                    return None
                 title = candidate.get('title', '')
                 artist = candidate.get('artist', '')
                 
-                if not title or not artist:
-                    logger.warning(f"Invalid candidate: {candidate}")
+                if not title or not artist or not isinstance(title, str) or not isinstance(artist, str):
+                    if logger:
+                        logger.warning(f"Invalid candidate: {candidate}")
                     return None
                 
                 t0 = time.perf_counter()
@@ -300,23 +316,33 @@ class MusicCurator:
                 
                 match = result['match']
                 score = result['score']
+                if match is None:
+                    return None
+                if match.artist is None or match.artist.name is None:
+                    if logger:
+                        logger.warning(f"Tidal match for {title} by {artist} has no artist name")
+                    return None
+                album = match.album
                 
                 # Extract year safely
                 try:
-                    if hasattr(match.album, 'release_date') and match.album.release_date and hasattr(match.album.release_date, 'year'):
-                        year = str(match.album.release_date.year)
+                    if album is not None and album.release_date:
+                        year = str(album.release_date.year)
                     else:
                         year = "N/A"
                 except (AttributeError, TypeError):
                     year = "N/A"
                 
-                quality = getattr(match, 'audio_quality', 'LOSSLESS')
-                isrc = getattr(match, 'isrc', 'N/A')
+                # Tidal leaves some of these empty. Track needs a string for
+                # each, or its table row fails.
+                quality = match.audio_quality if match.audio_quality is not None else 'LOSSLESS'
+                isrc = match.isrc if match.isrc is not None else 'N/A'
+                album_name = album.name if album is not None and album.name is not None else "UNKNOWN"
                 
                 track = Track(
                     title=match.name,
                     artist=match.artist.name,
-                    album=match.album.name,
+                    album=album_name,
                     isrc=isrc,
                     tidal_id=str(match.id),
                     score=score,
@@ -413,8 +439,8 @@ class MusicCurator:
 class ChatSession:
     """Interactive conversational music discovery session."""
     
-    def __init__(self, config: dict, engine: 'TidalProvider', model: str = GEMINI_MODEL, 
-                 limit: int = CHAT_DEFAULT_LIMIT, debug: bool = False):
+    def __init__(self, config: Dict[str, object], engine: 'TidalProvider', model: str = GEMINI_MODEL,
+                 limit: int = CHAT_DEFAULT_LIMIT, debug: bool = False) -> None:
         """
         Initialize chat session.
         
@@ -430,7 +456,7 @@ class ChatSession:
         self.model = model
         self.limit = limit
         self.debug = debug
-        self.conversation_history: List[dict] = []
+        self.conversation_history: List[ChatTurn] = []
         self.all_tracks: List[Track] = []
         self.curator = MusicCurator(config, model=model, debug=debug)
         
@@ -498,7 +524,7 @@ class ChatSession:
         """Get all tracks discovered in this session."""
         return self.all_tracks
     
-    def clear_history(self):
+    def clear_history(self) -> None:
         """Clear conversation history but keep accumulated tracks."""
         self.conversation_history = []
         if logger:
@@ -560,7 +586,7 @@ class ChatSession:
         
         return removed_count
     
-    def run_interactive(self):
+    def run_interactive(self) -> None:
         """Run interactive chat loop."""
         print(f"\n{HR}")
         print(f"{BOLD}{APP_TITLE.upper()}{RESET}")
@@ -788,16 +814,17 @@ def _discard_partial_venv() -> None:
     except FileNotFoundError:
         return
     except OSError as e:
-        logger.warning(f"Could not remove the unfinished venv at {VENV_DIR}: {e}")
+        _active_logger().warning(f"Could not remove the unfinished venv at {VENV_DIR}: {e}")
         print(f"{YELLOW}Warning: remove {VENV_DIR} by hand before running again.{RESET}")
 
 
-def ensure_venv():
+def ensure_venv() -> None:
     """Ensure virtual environment exists and is activated."""
+    log = _active_logger()
     os.makedirs(BASE_DIR, exist_ok=True)
     
     if not os.path.exists(VENV_DIR):
-        logger.info("Creating virtual environment")
+        log.info("Creating virtual environment")
         print(f"{YELLOW}Initializing sandbox environment...{RESET}")
         try:
             # Use absolute paths and validate
@@ -828,7 +855,7 @@ def ensure_venv():
                 raise FileNotFoundError(
                     f"{requirements_file} is missing. Run install.sh again to restore it."
                 )
-            logger.info("Installing dependencies from requirements.txt")
+            log.info("Installing dependencies from requirements.txt")
             subprocess.run(
                 [pip_path, "install", "-r", os.path.abspath(requirements_file)],
                 check=True,
@@ -843,7 +870,7 @@ def ensure_venv():
             # The tool runs without them, so a failure here only warns: a new
             # Python can lack a wheel that the lock pins.
             if os.path.exists(test_requirements):
-                logger.info("Installing test dependencies")
+                log.info("Installing test dependencies")
                 try:
                     subprocess.run(
                         [
@@ -856,20 +883,20 @@ def ensure_venv():
                         shell=False  # Explicit: never use shell
                     )
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-                    logger.warning(f"Test dependencies were not installed: {e}")
+                    log.warning(f"Test dependencies were not installed: {e}")
                     print(f"{YELLOW}Warning: test dependencies were not installed (tests may not run).{RESET}")
         except subprocess.TimeoutExpired:
-            logger.error("Venv creation timed out")
+            log.error("Venv creation timed out")
             print(f"{RED}Error: Environment setup timed out.{RESET}")
             _discard_partial_venv()
             sys.exit(1)
         except subprocess.CalledProcessError as e:
-            logger.error(f"Failed to create venv: {e}")
+            log.error(f"Failed to create venv: {e}")
             print(f"{RED}Error: Failed to initialize environment.{RESET}")
             _discard_partial_venv()
             sys.exit(1)
         except FileNotFoundError as e:
-            logger.error(f"Required file not found: {e}")
+            log.error(f"Required file not found: {e}")
             print(f"{RED}Error: {e}{RESET}")
             _discard_partial_venv()
             sys.exit(1)
@@ -880,11 +907,11 @@ def ensure_venv():
         script_path = os.path.abspath(__file__)
         # Validate paths exist
         if not os.path.exists(python_path):
-            logger.error(f"Python not found at {python_path}")
+            log.error(f"Python not found at {python_path}")
             print(f"{RED}Error: Virtual environment Python not found.{RESET}")
             sys.exit(1)
         if not os.path.exists(script_path):
-            logger.error(f"Script not found at {script_path}")
+            log.error(f"Script not found at {script_path}")
             print(f"{RED}Error: Main script not found.{RESET}")
             sys.exit(1)
         try:
@@ -898,8 +925,21 @@ def ensure_venv():
             # Clean exit on Ctrl+C
             sys.exit(0)
 
-def load_or_create_config() -> dict:
+def _config_section(config: Dict[str, object], name: str) -> Dict[str, object]:
+    """Return config[name], adding an empty one if it is missing.
+
+    Raises:
+        ValueError: If config[name] is not an object
+    """
+    section = config.setdefault(name, {})
+    if not isinstance(section, dict):
+        raise ValueError(f"'{name}' in the configuration file must be an object")
+    return section
+
+
+def load_or_create_config() -> Dict[str, object]:
     """Load configuration or create new one."""
+    log = _active_logger()
     if not os.path.exists(CONFIG_FILE):
         print(f"{HR}\n{BOLD}INITIAL SETUP{RESET}\n{HR}")
         # Use getpass for secure input (doesn't echo to terminal)
@@ -917,7 +957,7 @@ def load_or_create_config() -> dict:
         else:
             print(f"{YELLOW}Warning: Keychain not available on this platform.{RESET}")
         
-        config = {
+        config: Dict[str, object] = {
             "GEMINI": {},  # API_KEY no longer stored here
             "TIDAL": {}  # SESSION_DATA no longer stored here
         }
@@ -928,7 +968,7 @@ def load_or_create_config() -> dict:
                 json.dump(config, f, indent=2)
             # Set secure permissions on config file
             set_config_permissions(CONFIG_FILE)
-            logger.info("Created new configuration file")
+            log.info("Created new configuration file")
         except Exception as e:
             handle_error_with_exit(e, "Failed to save configuration", logger)
     
@@ -941,13 +981,15 @@ def load_or_create_config() -> dict:
             migrate_secrets_from_config(config)
             # Clean up secrets from config after migration
             config_updated = False
-            if "GEMINI" in config and "API_KEY" in config["GEMINI"]:
-                config["GEMINI"].pop("API_KEY", None)
+            gemini_cfg = config.get("GEMINI")
+            if isinstance(gemini_cfg, dict) and "API_KEY" in gemini_cfg:
+                gemini_cfg.pop("API_KEY", None)
                 config_updated = True
-            if "TIDAL" in config and "SESSION_DATA" in config["TIDAL"]:
-                session_data = config["TIDAL"].get("SESSION_DATA", {})
+            tidal_cfg = config.get("TIDAL")
+            if isinstance(tidal_cfg, dict) and "SESSION_DATA" in tidal_cfg:
+                session_data = tidal_cfg.get("SESSION_DATA", {})
                 if session_data and isinstance(session_data, dict) and session_data.get("access_token"):
-                    config["TIDAL"]["SESSION_DATA"] = {}
+                    tidal_cfg["SESSION_DATA"] = {}
                     config_updated = True
             # Save cleaned config if it was updated
             if config_updated:
@@ -955,19 +997,20 @@ def load_or_create_config() -> dict:
                     with open(CONFIG_FILE, 'w') as f:
                         json.dump(config, f, indent=2)
                     set_config_permissions(CONFIG_FILE)
-                    logger.info("Cleaned secrets from config.json after migration")
+                    log.info("Cleaned secrets from config.json after migration")
                 except Exception as e:
-                    logger.warning(f"Failed to save cleaned config: {e}")
+                    log.warning(f"Failed to save cleaned config: {e}")
         
         # Load secrets from Keychain into config dict for validation/use
         if sys.platform == "darwin":
-            api_key = get_secret("GEMINI_API_KEY")
-            if api_key:
-                config.setdefault("GEMINI", {})["API_KEY"] = api_key
+            stored_key = get_secret("GEMINI_API_KEY")
+            if stored_key:
+                _config_section(config, "GEMINI")["API_KEY"] = stored_key
             else:
                 # Fallback: check if still in config (for non-migrated configs)
-                if "GEMINI" not in config or "API_KEY" not in config.get("GEMINI", {}):
-                    logger.warning("Gemini API key not found in Keychain or config")
+                gemini_cfg = config.get("GEMINI")
+                if not isinstance(gemini_cfg, dict) or "API_KEY" not in gemini_cfg:
+                    log.warning("Gemini API key not found in Keychain or config")
                     print(f"\n{RED}Error: Gemini API key not found.{RESET}")
                     print(f"{CYAN}Add your API key with:{RESET}")
                     print(f"  {BOLD}{APP_SLUG} keychain set GEMINI_API_KEY{RESET}")
@@ -976,15 +1019,17 @@ def load_or_create_config() -> dict:
             
             tidal_session = get_tidal_session()
             if tidal_session:
-                config.setdefault("TIDAL", {})["SESSION_DATA"] = tidal_session
+                _config_section(config, "TIDAL")["SESSION_DATA"] = tidal_session
             else:
                 # Fallback: check if still in config
-                if "TIDAL" not in config or not config.get("TIDAL", {}).get("SESSION_DATA"):
-                    config.setdefault("TIDAL", {})["SESSION_DATA"] = {}
+                tidal_cfg = config.get("TIDAL")
+                if not isinstance(tidal_cfg, dict) or not tidal_cfg.get("SESSION_DATA"):
+                    _config_section(config, "TIDAL")["SESSION_DATA"] = {}
         else:
             # Non-macOS: API key must be in config file
-            if "GEMINI" not in config or "API_KEY" not in config.get("GEMINI", {}):
-                logger.warning("Gemini API key not found in config")
+            gemini_cfg = config.get("GEMINI")
+            if not isinstance(gemini_cfg, dict) or "API_KEY" not in gemini_cfg:
+                log.warning("Gemini API key not found in config")
                 print(f"\n{RED}Error: Gemini API key not found.{RESET}")
                 print(f"{CYAN}Add your API key to:{RESET} {CONFIG_FILE}")
                 print(f"\n{DIM}Get your API key from: https://makersuite.google.com/app/apikey{RESET}\n")
@@ -992,7 +1037,7 @@ def load_or_create_config() -> dict:
         
         is_valid, error_msg = validate_config(config)
         if not is_valid:
-            logger.error(f"Invalid config: {error_msg}")
+            log.error(f"Invalid config: {error_msg}")
             print(f"{RED}Error: {error_msg}{RESET}")
             sys.exit(1)
         
@@ -1003,7 +1048,7 @@ def load_or_create_config() -> dict:
     except Exception as e:
         handle_error_with_exit(e, "Failed to load configuration", logger)
 
-def main():
+def main() -> None:
     """Main entry point."""
     global logger
     
@@ -1192,10 +1237,10 @@ def main():
                 logger.info("Cleared secrets from Keychain")
             
             # Remove config and cache files
-            for f in [CONFIG_FILE, CACHE_FILE]:
-                if os.path.exists(f):
-                    os.remove(f)
-                    logger.info(f"Removed {f}")
+            for path in [CONFIG_FILE, CACHE_FILE]:
+                if os.path.exists(path):
+                    os.remove(path)
+                    logger.info(f"Removed {path}")
             print(f"{GREEN}✔ Soft Reset Complete.{RESET}")
         except Exception as e:
             handle_error_with_exit(e, f"Reset failed: {e}", logger, exit_code=0)
@@ -1329,11 +1374,16 @@ def main():
             validate_file_path(CACHE_FILE)
             
             with open(CACHE_FILE, 'r') as f:
-                tracks = json.load(f)
+                cached = json.load(f)
             # Validate tracks data
-            if not isinstance(tracks, list):
+            if not isinstance(cached, list):
                 raise ValueError("Cache file does not contain a list of tracks")
-            publish_engine.publish(sanitized_name, tracks, args.replace, metrics)
+            cached_tracks: List[Dict[str, object]] = []
+            for item in cached:
+                if not isinstance(item, dict):
+                    raise ValueError("Cache file has a track that is not an object")
+                cached_tracks.append(item)
+            publish_engine.publish(sanitized_name, cached_tracks, args.replace, metrics)
             metrics.end_operation(success=True)
             metrics.print_summary()
         except json.JSONDecodeError as e:

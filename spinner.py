@@ -18,7 +18,8 @@ Spinner utility for showing progress during long operations.
 import sys
 import threading
 import time
-from typing import Optional
+from types import TracebackType
+from typing import Optional, Self
 
 from constants import CYAN, RESET
 
@@ -27,7 +28,7 @@ class Spinner:
     
     SPINNER_CHARS = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
     
-    def __init__(self, message: str = "", color: str = CYAN):
+    def __init__(self, message: str = "", color: str = CYAN) -> None:
         """
         Initialize spinner.
         
@@ -41,7 +42,7 @@ class Spinner:
         self.stop_spinner = False
         self.is_running = False
     
-    def _spin(self):
+    def _spin(self) -> None:
         """Internal spinner animation loop."""
         index = 0
         while not self.stop_spinner:
@@ -51,7 +52,7 @@ class Spinner:
             time.sleep(0.1)
             index += 1
     
-    def start(self, message: Optional[str] = None):
+    def start(self, message: Optional[str] = None) -> None:
         """
         Start the spinner.
         
@@ -68,7 +69,7 @@ class Spinner:
         self.spinner_thread = threading.Thread(target=self._spin, daemon=True)
         self.spinner_thread.start()
     
-    def stop(self, final_message: Optional[str] = None):
+    def stop(self, final_message: Optional[str] = None) -> None:
         """
         Stop the spinner.
         
@@ -92,12 +93,17 @@ class Spinner:
         
         self.is_running = False
     
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Context manager entry."""
         self.start()
         return self
     
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(
+        self,
+        exc_type: Optional[type[BaseException]],
+        exc_val: Optional[BaseException],
+        exc_tb: Optional[TracebackType],
+    ) -> None:
         """Context manager exit."""
         self.stop()
 

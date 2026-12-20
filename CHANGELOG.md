@@ -5,6 +5,13 @@ onward this file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) based on
 [Conventional Commits](https://www.conventionalcommits.org). See [RELEASING.md](RELEASING.md).
 
+## [2.0.2](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.1...v2.0.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* keep API keys out of the process list when storing them ([6cff0ea](https://github.com/tbaur/gemini-tidal-sync/commit/6cff0ea2688a64904fea740fea2dcd2388ac7a9d))
+
 ## [2.0.1](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.0...v2.0.1) (2026-10-22)
 
 

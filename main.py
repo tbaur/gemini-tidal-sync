@@ -30,7 +30,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, asdict
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 # Add script directory to Python path for imports
 _script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +56,10 @@ from keychain_utils import (
     get_secret, store_secret, get_tidal_session, store_tidal_session,
     migrate_secrets_from_config, delete_secret, delete_tidal_session
 )
+
+if TYPE_CHECKING:
+    # Only for annotations. The engine imports tidalapi, which main loads late.
+    from tidal_engine import TidalProvider
 
 logger = None  # Will be initialized in main()
 
@@ -821,17 +825,27 @@ def ensure_venv():
                     shell=False  # Explicit: never use shell
                 )
             
-            # Install test dependencies if requirements-test.txt exists
-            test_requirements = os.path.join(BASE_DIR, "requirements-test.txt")
+            # Install the pinned test tools if requirements-dev.txt exists. It
+            # pins every package with its hashes, and pip refuses any other file.
+            test_requirements = os.path.join(BASE_DIR, "requirements-dev.txt")
+            # The tool runs without them, so a failure here only warns: a new
+            # Python can lack a wheel that the lock pins.
             if os.path.exists(test_requirements):
                 logger.info("Installing test dependencies")
-                subprocess.run(
-                    [pip_path, "install", "-r", os.path.abspath(test_requirements)],
-                    check=True,
-                    capture_output=True,
-                    timeout=600,
-                    shell=False  # Explicit: never use shell
-                )
+                try:
+                    subprocess.run(
+                        [
+                            pip_path, "install", "--require-hashes", "--only-binary=:all:",
+                            "-r", os.path.abspath(test_requirements),
+                        ],
+                        check=True,
+                        capture_output=True,
+                        timeout=600,
+                        shell=False  # Explicit: never use shell
+                    )
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+                    logger.warning(f"Test dependencies were not installed: {e}")
+                    print(f"{YELLOW}Warning: test dependencies were not installed (tests may not run).{RESET}")
         except subprocess.TimeoutExpired:
             logger.error("Venv creation timed out")
             print(f"{RED}Error: Environment setup timed out.{RESET}")

@@ -76,7 +76,7 @@ if [ -d "tests" ]; then
 fi
 
 # Copy test configuration files if they exist
-for test_file in "pytest.ini" "requirements-test.txt" "run_tests.sh"; do
+for test_file in "pytest.ini" "requirements-dev.txt" "run_tests.sh"; do
     if [ -f "$test_file" ]; then
         cp "$test_file" "$INSTALL_DIR/$test_file"
         if [ "$test_file" = "run_tests.sh" ]; then
@@ -245,10 +245,11 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# Install test dependencies if requirements-test.txt exists
-if [ -f "$INSTALL_DIR/requirements-test.txt" ]; then
+# Install the pinned test tools if requirements-dev.txt was copied. Every
+# package in it is pinned with its hashes, and pip refuses any other file.
+if [ -f "$INSTALL_DIR/requirements-dev.txt" ]; then
     echo -e "${CYAN}Installing test dependencies...${RESET}"
-    "$INSTALL_DIR/.venv/bin/pip" install -r "$INSTALL_DIR/requirements-test.txt" --quiet
+    "$INSTALL_DIR/.venv/bin/pip" install --require-hashes --only-binary=:all: -r "$INSTALL_DIR/requirements-dev.txt" --quiet
     if [ $? -ne 0 ]; then
         echo -e "${YELLOW}Warning: Failed to install test dependencies (tests may not run)${RESET}"
     fi

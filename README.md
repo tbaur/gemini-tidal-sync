@@ -115,10 +115,12 @@ gemini-tidal-sync rebuild   # Reinstall virtual environment
 ## Testing
 
 ```bash
-pytest                                    # Run all tests
-pytest --cov=. --cov-report=html          # With coverage report
-bash run_tests.sh                         # Using test runner
+make test                                 # All tests, with coverage
+make lint                                 # flake8 and pylint errors
+bash run_tests.sh                         # Test runner with an HTML coverage report
 ```
+
+The development tools are pinned with their hashes in `requirements-dev.txt`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Project Structure
 

@@ -14,3 +14,21 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      # requirements.txt is what the tool runs with, so its updates are fixes
+      # and make a release. The tools in requirements-dev.txt only change the
+      # checks.
+      prefix: "fix"
+      prefix-development: "chore"
+    groups:
+      dev-tools:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"

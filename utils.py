@@ -450,7 +450,8 @@ def handle_error_with_raise(
     if logger:
         logger.error(f"{message}: {error}", exc_info=debug)
     print(f"{RED}Error: {message}{RESET}")
-    raise
+    # A bare raise fails with "No active exception" outside an except block.
+    raise error
 
 
 def handle_warning(

@@ -17,9 +17,10 @@ if [ ! -d ".venv" ]; then
     echo "Creating virtual environment in repo..."
     python3 -m venv .venv
     echo "Installing dependencies..."
-    .venv/bin/pip install -q --upgrade pip
+    # requirements-dev.txt pins every test tool with its hashes. pip refuses any
+    # file that does not match, and builds nothing from source.
+    .venv/bin/pip install -q --require-hashes --only-binary=:all: -r requirements-dev.txt
     .venv/bin/pip install -q -r requirements.txt
-    .venv/bin/pip install -q -r requirements-test.txt
 fi
 
 # Use repo's venv

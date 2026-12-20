@@ -5,6 +5,14 @@ onward this file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) based on
 [Conventional Commits](https://www.conventionalcommits.org). See [RELEASING.md](RELEASING.md).
 
+## [2.0.5](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.4...v2.0.5) (2026-12-20)
+
+
+### Bug Fixes
+
+* handle the missing and odd values that strict type checking found ([e74edf8](https://github.com/tbaur/gemini-tidal-sync/commit/e74edf8261db34f1e9a339045e6e43f2be70858b))
+* keep the Gemini API key when moving it to the Keychain ([ebd4e24](https://github.com/tbaur/gemini-tidal-sync/commit/ebd4e245b265530c1d062566e0e216a014523a53))
+
 ## [2.0.4](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.3...v2.0.4) (2026-12-20)
 
 

@@ -5,6 +5,13 @@ onward this file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) based on
 [Conventional Commits](https://www.conventionalcommits.org). See [RELEASING.md](RELEASING.md).
 
+## [2.0.3](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.2...v2.0.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* keep Tidal sessions and stored secrets safe in the keychain ([2140a60](https://github.com/tbaur/gemini-tidal-sync/commit/2140a60e218e1dbc882527cd87c2afcac73b7886))
+
 ## [2.0.2](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.1...v2.0.2) (2026-12-20)
 
 

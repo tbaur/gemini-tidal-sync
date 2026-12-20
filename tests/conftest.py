@@ -76,6 +76,10 @@ def mock_keychain_operations():
             return json.loads(data)
         return None
     
+    def mock_delete_tidal_session():
+        for name in ("tidal_token_type", "tidal_access_token", "tidal_refresh_token", "tidal_session"):
+            test_keychain.pop(f"tidal:{name}", None)
+
     def mock_migrate_secrets(config):
         return False
     
@@ -86,6 +90,7 @@ def mock_keychain_operations():
         delete_secret=mock_delete_secret,
         store_tidal_session=mock_store_tidal_session,
         get_tidal_session=mock_get_tidal_session,
+        delete_tidal_session=mock_delete_tidal_session,
         migrate_secrets_from_config=mock_migrate_secrets,
     ):
         # Also patch in main module if it imports these directly
@@ -96,6 +101,7 @@ def mock_keychain_operations():
             delete_secret=mock_delete_secret,
             store_tidal_session=mock_store_tidal_session,
             get_tidal_session=mock_get_tidal_session,
+            delete_tidal_session=mock_delete_tidal_session,
             migrate_secrets_from_config=mock_migrate_secrets,
             create=True,
         ):

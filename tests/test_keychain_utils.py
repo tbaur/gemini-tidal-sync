@@ -5,6 +5,7 @@ off so it can test the real store_secret, and patches subprocess.run instead,
 so nothing here touches the login keychain.
 """
 
+import json
 import os
 import shlex
 import subprocess
@@ -54,9 +55,16 @@ def test_store_secret_keeps_the_value_out_of_the_arguments(security_calls):
     assert words[words.index("-w") + 1] == "secret-value-123"
 
 
-def test_store_secret_refuses_a_line_break(security_calls):
-    assert not keychain_utils.store_secret("gemini_api_key", "two\nlines")
-    assert not any(argv == ["security", "-i"] for argv, _ in security_calls)
+@pytest.mark.parametrize("value", ["two\nlines", "x" * 5000])
+def test_store_secret_refuses_a_value_it_cannot_send_and_keeps_the_old_one(security_calls, value):
+    assert not keychain_utils.store_secret("gemini_api_key", value)
+    # No security command ran at all, so the stored secret was not deleted.
+    assert security_calls == []
+
+
+def test_security_line_refuses_a_line_that_security_would_cut():
+    with pytest.raises(ValueError):
+        keychain_utils._security_line(["-w", "x" * keychain_utils.MAX_SECURITY_LINE_BYTES])
 
 
 @pytest.mark.parametrize("value", TRICKY)
@@ -76,7 +84,7 @@ def test_security_reads_the_quoted_line():
         try:
             assert os.path.exists(path)
             subprocess.run(["security", "unlock-keychain", "-p", "test-pass", path], check=True, capture_output=True)
-            for value in TRICKY:
+            for value in [*TRICKY, "x" * 3500]:
                 line = keychain_utils._security_line(
                     ["add-generic-password", "-a", "test", "-s", "round-trip", "-U", "-w", value, path]
                 )
@@ -89,3 +97,61 @@ def test_security_reads_the_quoted_line():
                 assert read.stdout.rstrip("\n") == value
         finally:
             subprocess.run(["security", "delete-keychain", path], capture_output=True)
+
+
+@pytest.fixture
+def memory_keychain(monkeypatch):
+    """store_secret, get_secret and delete_secret backed by a dict."""
+    items = {}
+
+    def store(key, value, account="default"):
+        keychain_utils._security_line(["-w", value])  # refuses what the real store would
+        items[f"{account}:{key}"] = value
+        return True
+
+    monkeypatch.setattr(keychain_utils, "store_secret", store)
+    monkeypatch.setattr(keychain_utils, "get_secret", lambda key, account="default": items.get(f"{account}:{key}"))
+    monkeypatch.setattr(keychain_utils, "delete_secret", lambda key, account="default": items.pop(f"{account}:{key}", None) is not None)
+    return items
+
+
+def test_a_session_too_long_for_one_item_round_trips(memory_keychain):
+    # Two long tokens: together far over one `security -i` line, each under it.
+    session = {"token_type": "Bearer", "access_token": "a" * 3000, "refresh_token": "r" * 3000}
+    assert len(json.dumps(session)) > keychain_utils.MAX_SECURITY_LINE_BYTES
+    assert keychain_utils.store_tidal_session(session)
+    assert keychain_utils.get_tidal_session() == session
+    assert "tidal:tidal_session" not in memory_keychain
+
+
+def test_a_session_saved_by_an_older_version_is_still_read(memory_keychain):
+    old = {"token_type": "Bearer", "access_token": "old-access", "refresh_token": "old-refresh"}
+    memory_keychain["tidal:tidal_session"] = json.dumps(old)
+    assert keychain_utils.get_tidal_session() == old
+
+
+def test_saving_replaces_the_older_single_item(memory_keychain):
+    memory_keychain["tidal:tidal_session"] = json.dumps({"token_type": "Bearer", "access_token": "old"})
+    new = {"token_type": "Bearer", "access_token": "new-access", "refresh_token": "new-refresh"}
+    assert keychain_utils.store_tidal_session(new)
+    assert "tidal:tidal_session" not in memory_keychain
+    assert keychain_utils.get_tidal_session() == new
+
+
+def test_a_missing_refresh_token_clears_the_stored_one(memory_keychain):
+    memory_keychain["tidal:tidal_refresh_token"] = "stale"
+    assert keychain_utils.store_tidal_session({"token_type": "Bearer", "access_token": "a", "refresh_token": None})
+    assert keychain_utils.get_tidal_session() == {"token_type": "Bearer", "access_token": "a", "refresh_token": None}
+
+
+def test_a_long_token_fits_through_the_real_store(security_calls):
+    assert keychain_utils.store_secret("tidal_access_token", "a" * 3000, account="tidal")
+    assert any(argv == ["security", "-i"] for argv, _ in security_calls)
+
+
+def test_delete_tidal_session_removes_every_item(memory_keychain):
+    assert keychain_utils.store_tidal_session({"token_type": "Bearer", "access_token": "a", "refresh_token": "r"})
+    memory_keychain["tidal:tidal_session"] = json.dumps({"access_token": "old"})
+    keychain_utils.delete_tidal_session()
+    assert not [key for key in memory_keychain if key.startswith("tidal:")]
+    assert keychain_utils.get_tidal_session() is None

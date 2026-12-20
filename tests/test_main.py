@@ -406,6 +406,22 @@ class TestMainFunction:
         # Verify os.remove was called for config/cache files
         mock_remove.assert_called()
     
+    @patch('main.sys.argv', ['main.py', 'reset'])
+    @patch('main.sys.platform', 'darwin')
+    @patch('main.os.path.exists', return_value=False)
+    def test_main_reset_clears_the_tidal_session(self, _exists, mock_keychain_operations):
+        """Reset removes every Tidal session item, so the next run cannot sign in with old tokens."""
+        for name in ("tidal_token_type", "tidal_access_token", "tidal_refresh_token", "tidal_session"):
+            mock_keychain_operations[f"tidal:{name}"] = "value"
+
+        from main import main
+        try:
+            main()
+        except SystemExit:
+            pass
+
+        assert not [key for key in mock_keychain_operations if key.startswith("tidal:")]
+
     @patch('main.sys.argv', ['main.py', 'rebuild'])
     @patch('main.os.path.exists')
     @patch('main.shutil.rmtree')

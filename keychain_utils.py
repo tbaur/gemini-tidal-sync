@@ -57,16 +57,25 @@ def _run_security_command(args: list, input_data: Optional[str] = None) -> tuple
         logger.error(f"Error running security command: {e}")
         return False, str(e)
 
+# `security -i` reads about 4,096 bytes per line. This leaves room to spare.
+MAX_SECURITY_LINE_BYTES = 4000
+
+
 def _security_line(args: list[str]) -> str:
     """One command line for `security -i`, with every argument quoted.
 
     Each argument goes in double quotes, with backslashes and double quotes
-    escaped. A line break cannot be quoted, so it is refused.
+    escaped. A line break cannot be quoted, so it is refused. `security -i`
+    reads about 4,096 bytes per line and runs the rest as a new command, so a
+    longer line would store the value cut short. That is refused too.
     """
     if any("\n" in arg or "\r" in arg for arg in args):
         raise ValueError("a keychain value cannot contain a line break")
     quoted = ('"' + arg.replace("\\", "\\\\").replace('"', '\\"') + '"' for arg in args)
-    return " ".join(quoted) + "\n"
+    line = " ".join(quoted) + "\n"
+    if len(line.encode("utf-8")) > MAX_SECURITY_LINE_BYTES:
+        raise ValueError("the keychain value is too long to store through security -i")
+    return line
 
 def store_secret(key: str, value: str, account: str = "default") -> bool:
     """
@@ -88,15 +97,9 @@ def store_secret(key: str, value: str, account: str = "default") -> bool:
     # Format: service=KEYCHAIN_SERVICE, account=f"{account}:{key}"
     full_account = f"{account}:{key}"
     
-    # Try to delete existing item first (ignore errors)
-    _run_security_command([
-        "delete-generic-password",
-        "-s", KEYCHAIN_SERVICE,
-        "-a", full_account
-    ])
-    
-    # Add new item. The command goes to `security -i` on stdin: as an argument,
-    # the secret would show in the process list, which every account can read.
+    # The command goes to `security -i` on stdin: as an argument, the secret
+    # would show in the process list, which every account can read. It is
+    # built first, so a value it refuses leaves the stored secret in place.
     try:
         command = _security_line([
             "add-generic-password",
@@ -108,6 +111,14 @@ def store_secret(key: str, value: str, account: str = "default") -> bool:
     except ValueError as e:
         logger.error(f"Failed to store secret in keychain: {key}: {e}")
         return False
+
+    # Try to delete existing item first (ignore errors)
+    _run_security_command([
+        "delete-generic-password",
+        "-s", KEYCHAIN_SERVICE,
+        "-a", full_account
+    ])
+
     success, _ = _run_security_command(["-i"], input_data=command)
     
     if success:
@@ -176,20 +187,35 @@ def delete_secret(key: str, account: str = "default") -> bool:
     
     return success
 
+# Each session field is its own keychain item. Together the tokens can be
+# longer than one `security -i` line takes, but each one alone fits.
+TIDAL_ACCOUNT = "tidal"
+TIDAL_SESSION_FIELDS = ("token_type", "access_token", "refresh_token")
+LEGACY_TIDAL_SESSION_KEY = "tidal_session"
+
+
 def store_tidal_session(session_data: Dict[str, Any]) -> bool:
     """
-    Store Tidal session data in Keychain.
-    
+    Store Tidal session data in Keychain, one item per field.
+
     Args:
         session_data: Dictionary containing token_type, access_token, refresh_token
-        
+
     Returns:
         True if successful, False otherwise
     """
     try:
-        # Store as JSON string
-        json_data = json.dumps(session_data)
-        return store_secret("tidal_session", json_data, account="tidal")
+        for field in TIDAL_SESSION_FIELDS:
+            value = session_data.get(field)
+            key = f"tidal_{field}"
+            if value:
+                if not store_secret(key, str(value), account=TIDAL_ACCOUNT):
+                    return False
+            else:
+                delete_secret(key, account=TIDAL_ACCOUNT)
+        # The session used to be one JSON item. Remove it once the fields are saved.
+        delete_secret(LEGACY_TIDAL_SESSION_KEY, account=TIDAL_ACCOUNT)
+        return True
     except Exception as e:
         logger.error(f"Failed to store Tidal session: {e}")
         return False
@@ -197,12 +223,18 @@ def store_tidal_session(session_data: Dict[str, Any]) -> bool:
 def get_tidal_session() -> Optional[Dict[str, Any]]:
     """
     Retrieve Tidal session data from Keychain.
-    
+
+    Reads the per-field items, and falls back to the single JSON item that
+    older versions wrote.
+
     Returns:
         Dictionary containing session data, or None if not found
     """
     try:
-        json_data = get_secret("tidal_session", account="tidal")
+        fields = {field: get_secret(f"tidal_{field}", account=TIDAL_ACCOUNT) for field in TIDAL_SESSION_FIELDS}
+        if fields["access_token"]:
+            return fields
+        json_data = get_secret(LEGACY_TIDAL_SESSION_KEY, account=TIDAL_ACCOUNT)
         if json_data:
             return json.loads(json_data)
         return None
@@ -212,6 +244,12 @@ def get_tidal_session() -> Optional[Dict[str, Any]]:
     except Exception as e:
         logger.error(f"Failed to retrieve Tidal session: {e}")
         return None
+
+def delete_tidal_session() -> None:
+    """Remove the Tidal session from Keychain: each field, and the older single item."""
+    for field in TIDAL_SESSION_FIELDS:
+        delete_secret(f"tidal_{field}", account=TIDAL_ACCOUNT)
+    delete_secret(LEGACY_TIDAL_SESSION_KEY, account=TIDAL_ACCOUNT)
 
 def migrate_secrets_from_config(config: Dict[str, Any]) -> bool:
     """

@@ -44,8 +44,10 @@ Example: `feat: add /shuffle chat command`
 git clone git@github.com:YOUR_USERNAME/gemini-tidal-sync.git
 cd gemini-tidal-sync
 ./install.sh
-pip install -r requirements-test.txt
+make dev
 ```
+
+`make dev` builds `.venv` from `requirements-dev.txt`, which pins every development tool, and everything those tools need, to one version with its hashes, plus the runtime packages in `requirements.txt`. To change a tool, edit `requirements-dev.in` and run `make lock`, which picks releases that are at least 3 days old. `make lint`, `make test` and `make audit` run what CI runs, and `make help` lists the targets.
 
 ## Code Style
 
@@ -58,9 +60,9 @@ pip install -r requirements-test.txt
 ## Testing
 
 ```bash
-pytest                              # Run all tests
-pytest tests/test_main.py -v        # Run specific file
-pytest --cov=. --cov-report=html    # With coverage
+make test                                       # All tests, with coverage
+.venv/bin/python -m pytest tests/test_main.py -v  # One file
+make lint                                       # flake8 and pylint errors, as CI runs them
 ```
 
 Requirements:

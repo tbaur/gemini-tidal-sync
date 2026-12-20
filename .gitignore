@@ -146,4 +146,4 @@ docs/.doctrees/
 local/
 local_*/
 *.local
-
+coverage.xml

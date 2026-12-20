@@ -34,33 +34,26 @@ jobs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ matrix.python-version }}
+        cache: 'pip'
+        cache-dependency-path: |
+          requirements-dev.txt
+          requirements.txt
 
-    - name: Cache pip packages
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/pip
-        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
-        restore-keys: |
-          ${{ runner.os }}-pip-
-
+    # make builds .venv from requirements-dev.txt, which pins every tool with
+    # its hashes, and from requirements.txt. Nothing else is installed.
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install -r requirements-test.txt
+      run: make dev
 
     - name: Run tests
       env:
         # Set environment variable to indicate CI environment
         CI: true
-      run: |
-        # Run tests with coverage
-        # Note: Keychain tests will be skipped on non-macOS via sys.platform checks
-        pytest --cov=. --cov-report=xml --cov-report=term-missing -v --tb=short
+      # Keychain tests skip themselves off macOS.
+      run: make test
 
-    # Fails on any known vulnerability in the installed packages.
+    # Fails on any known vulnerability in the pinned tools or the runtime packages.
     - name: Audit dependencies
-      run: pip-audit --progress-spinner off
+      run: make audit
 
     - name: Upload coverage to Codecov
       if: matrix.os == 'macos-latest' && matrix.python-version == '3.12'
@@ -74,6 +67,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,21 +78,15 @@ jobs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: '3.12'
+        cache: 'pip'
+        cache-dependency-path: |
+          requirements-dev.txt
+          requirements.txt
 
-    - name: Install linting tools
-      run: |
-        python -m pip install --upgrade pip
-        pip install flake8 pylint
+    # Fails on syntax errors, undefined names, and any pylint error. pylint
+    # needs the runtime packages to check imports, and make installs both.
+    - name: Lint
+      run: make lint
 
-    - name: Run flake8
-      run: |
-        # Only check for critical errors (E9, F63, F7, F82)
-        flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics --exclude=.venv,__pycache__,*.pyc || true
-        # General style checks (non-blocking)
-        flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics --exclude=.venv,__pycache__,*.pyc || true
-
-    - name: Run pylint
-      run: |
-        # Run pylint on main Python files (non-blocking)
-        pylint --disable=all --enable=E,F --fail-under=0 *.py --ignore=tests || true
-
+    - name: Style report with flake8 (does not fail the build)
+      run: .venv/bin/flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics --extend-exclude=.venv

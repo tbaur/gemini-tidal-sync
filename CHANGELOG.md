@@ -5,6 +5,13 @@ onward this file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) based on
 [Conventional Commits](https://www.conventionalcommits.org). See [RELEASING.md](RELEASING.md).
 
+## [2.0.4](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.3...v2.0.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* install the runtime versions that CI tests ([c0d7202](https://github.com/tbaur/gemini-tidal-sync/commit/c0d7202e473ab501108a494bb9843a0a38a19283))
+
 ## [2.0.3](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.2...v2.0.3) (2026-12-20)
 
 

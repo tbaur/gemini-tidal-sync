@@ -14,3 +14,7 @@ pytest>=7.4.0
 pytest-cov>=4.1.0
 pytest-mock>=3.11.1
 pytest-timeout>=2.1.0
+# pip-compile resolves for the Python it runs on. On Python 3.12 a tool here
+# also needs typing-extensions, which a newer Python does not, so it is listed
+# to keep the lock complete for every Python that CI runs.
+typing-extensions>=4.6

@@ -465,6 +465,23 @@ class TestMainFunction:
 
         assert not [key for key in mock_keychain_operations if key.startswith("tidal:")]
 
+    @patch('main.sys.argv', ['main.py', 'reset'])
+    @patch('main.sys.platform', 'darwin')
+    @patch('main.os.path.exists', return_value=False)
+    def test_main_reset_clears_the_gemini_key_under_both_names(self, _exists: MagicMock, mock_keychain_operations: dict[str, str]) -> None:
+        """Reset removes the old lowercase item too, so the next run cannot move it back."""
+        mock_keychain_operations["default:GEMINI_API_KEY"] = "test-api-key-0006"
+        mock_keychain_operations["default:gemini_api_key"] = "test-api-key-0007"
+
+        from main import main
+        try:
+            main()
+        except SystemExit:
+            pass
+
+        assert "default:GEMINI_API_KEY" not in mock_keychain_operations
+        assert "default:gemini_api_key" not in mock_keychain_operations
+
     @patch('main.sys.argv', ['main.py', 'rebuild'])
     @patch('main.os.path.exists')
     @patch('main.shutil.rmtree')

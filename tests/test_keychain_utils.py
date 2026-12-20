@@ -173,3 +173,33 @@ def test_parse_tidal_session_keeps_only_string_tokens() -> None:
     data = {"token_type": "Bearer", "access_token": 12345, "extra": "value"}
     assert keychain_utils.parse_tidal_session(data) == {"token_type": "Bearer", "access_token": None}
     assert keychain_utils.parse_tidal_session("not an object") is None
+
+
+def test_migration_stores_the_key_under_the_name_the_tool_reads(
+    memory_keychain: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    api_key = "test-api-key-0001"
+    assert keychain_utils.migrate_secrets_from_config({"GEMINI": {"API_KEY": api_key}})
+    assert memory_keychain == {"default:GEMINI_API_KEY": api_key}
+    assert keychain_utils.get_gemini_api_key() == api_key
+
+
+def test_a_key_under_the_old_lowercase_name_is_moved(memory_keychain: dict[str, str]) -> None:
+    # Older versions migrated the key as gemini_api_key, which nothing read.
+    memory_keychain["default:gemini_api_key"] = "test-api-key-0002"
+    assert keychain_utils.get_gemini_api_key() == "test-api-key-0002"
+    assert memory_keychain == {"default:GEMINI_API_KEY": "test-api-key-0002"}
+
+
+def test_no_key_in_keychain(memory_keychain: dict[str, str]) -> None:
+    assert keychain_utils.get_gemini_api_key() is None
+
+
+def test_deleting_the_key_removes_the_old_name_too(memory_keychain: dict[str, str]) -> None:
+    memory_keychain["default:GEMINI_API_KEY"] = "test-api-key-0004"
+    memory_keychain["default:gemini_api_key"] = "test-api-key-0005"
+    assert keychain_utils.delete_gemini_api_key()
+    assert memory_keychain == {}
+    # Nothing is left for the next run to move back.
+    assert keychain_utils.get_gemini_api_key() is None

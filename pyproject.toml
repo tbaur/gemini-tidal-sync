@@ -1,0 +1,13 @@
+# Tool configuration only. This tool is not packaged, so there is no
+# [project] table.
+
+[tool.mypy]
+strict = true
+# The oldest Python the tool supports, so newer syntax is caught.
+python_version = "3.12"
+# The tool targets macOS. Without this, mypy on a Linux runner treats the
+# macOS branches as dead code and reports different errors.
+platform = "darwin"
+files = ["*.py", "tests"]
+# Also report code that can never run, which often means a wrong type.
+warn_unreachable = true

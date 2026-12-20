@@ -88,5 +88,9 @@ jobs:
     - name: Lint
       run: make lint
 
+    # mypy --strict on the tool and the tests. pyproject.toml has the settings.
+    - name: Type check
+      run: make typecheck
+
     - name: Style report with flake8 (does not fail the build)
       run: .venv/bin/flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics --extend-exclude=.venv

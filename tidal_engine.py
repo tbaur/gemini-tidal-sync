@@ -21,9 +21,13 @@ import os
 import re
 import sys
 import time
-from typing import Dict, Optional, Any, List
+from typing import Dict, List, Mapping, Optional, Sequence, TypedDict
 
 import tidalapi
+import tidalapi.media
+import tidalapi.playlist
+import tidalapi.session
+import tidalapi.user
 
 from constants import (
     BOLD, GREEN, YELLOW, CYAN, RED, BLUE, MAGENTA, RESET, DIM,
@@ -32,14 +36,48 @@ from constants import (
 )
 from utils import retry_with_backoff, set_config_permissions, handle_error_with_raise
 from spinner import Spinner
-from keychain_utils import store_tidal_session, get_tidal_session
+from keychain_utils import TidalSession, parse_tidal_session, store_tidal_session, get_tidal_session
+from metrics import MetricsCollector
 
 logger = logging.getLogger(f"{LOGGER_NAME}.tidal")
+
+
+class Resolution(TypedDict):
+    """The result of resolving one track on Tidal."""
+    status: str
+    match: Optional[tidalapi.media.Track]
+    score: float
+
+
+class _Candidate(TypedDict):
+    """A search result that passed the match checks, with its sort keys."""
+    match: tidalapi.media.Track
+    score: float
+    q_weight: float
+
+
+class _PublishRow(TypedDict):
+    """One row of the publish table."""
+    title: str
+    artist: str
+    q_tag: str
+    score: float
+
+
+def _str_or_none(value: object) -> Optional[str]:
+    """Return value if it is a string, else None."""
+    return value if isinstance(value, str) else None
+
+
+def _str_field(track: Mapping[str, object], key: str, default: str) -> str:
+    """Return track[key] if it is a string, else default."""
+    value = track.get(key, default)
+    return value if isinstance(value, str) else default
 
 class TidalProvider:
     """Provider for Tidal music service."""
     
-    def __init__(self, cfg: Dict[str, Any], cfg_path: str, debug: bool = False):
+    def __init__(self, cfg: Dict[str, object], cfg_path: str, debug: bool = False) -> None:
         """
         Initialize Tidal provider.
         
@@ -48,7 +86,7 @@ class TidalProvider:
             cfg_path: Path to configuration file
             debug: Enable debug logging
         """
-        self.session = tidalapi.Session()
+        self.session = tidalapi.session.Session()
         self.cfg = cfg
         self.cfg_path = cfg_path
         self.debug = debug
@@ -56,28 +94,21 @@ class TidalProvider:
         if debug:
             logger.setLevel(logging.DEBUG)
 
-    def _save_session_data(self):
+    def _save_session_data(self) -> None:
         """Save session data to Keychain."""
         try:
-            # Get token values from session
-            token_type = getattr(self.session, 'token_type', None)
-            access_token = getattr(self.session, 'access_token', None)
-            refresh_token = getattr(self.session, 'refresh_token', None)
-            
-            # Ensure values are strings or None (filters out Mock objects and other non-string types)
-            if token_type is not None and not isinstance(token_type, str):
-                token_type = None
-            if access_token is not None and not isinstance(access_token, str):
-                access_token = None
-            if refresh_token is not None and not isinstance(refresh_token, str):
-                refresh_token = None
+            # Get token values from session. Values that are not strings
+            # become None (filters out Mock objects and other non-string types).
+            token_type = _str_or_none(getattr(self.session, 'token_type', None))
+            access_token = _str_or_none(getattr(self.session, 'access_token', None))
+            refresh_token = _str_or_none(getattr(self.session, 'refresh_token', None))
             
             # Ensure we have at least token_type and access_token
             if not token_type or not access_token:
                 logger.warning("Missing required session data, skipping save")
                 return
             
-            session_data = {
+            session_data: TidalSession = {
                 'token_type': token_type,
                 'access_token': access_token,
                 'refresh_token': refresh_token
@@ -90,7 +121,10 @@ class TidalProvider:
                     logger.warning("Failed to save session data to Keychain")
             else:
                 # Fallback to config file for non-macOS
-                self.cfg.setdefault('TIDAL', {})['SESSION_DATA'] = session_data
+                tidal_cfg = self.cfg.setdefault('TIDAL', {})
+                if not isinstance(tidal_cfg, dict):
+                    raise ValueError("TIDAL in the config file must be an object")
+                tidal_cfg['SESSION_DATA'] = session_data
                 os.makedirs(os.path.dirname(self.cfg_path), exist_ok=True)
                 with open(self.cfg_path, 'w') as f:
                     json.dump(self.cfg, f, indent=2)
@@ -109,17 +143,24 @@ class TidalProvider:
         """
         try:
             # Load session data from Keychain
+            session_data: TidalSession
             if sys.platform == "darwin":
                 session_data = get_tidal_session() or {}
             else:
                 # Fallback to config file for non-macOS
-                session_data = self.cfg.get('TIDAL', {}).get('SESSION_DATA', {})
+                tidal_cfg = self.cfg.get('TIDAL')
+                stored = tidal_cfg.get('SESSION_DATA') if isinstance(tidal_cfg, dict) else None
+                session_data = parse_tidal_session(stored) or {}
             
-            if session_data.get('access_token'):
+            access_token = session_data.get('access_token')
+            if access_token:
                 try:
+                    token_type = session_data.get('token_type')
+                    if token_type is None:
+                        raise KeyError('token_type')
                     self.session.load_oauth_session(
-                        session_data['token_type'],
-                        session_data['access_token'],
+                        token_type,
+                        access_token,
                         session_data.get('refresh_token')
                     )
                     logger.debug("Loaded existing OAuth session from Keychain")
@@ -147,7 +188,7 @@ class TidalProvider:
         except Exception as e:
             handle_error_with_raise(e, "Authentication failed", logger, debug=self.debug)
 
-    def _clean(self, text: str) -> set:
+    def _clean(self, text: Optional[str]) -> set[str]:
         """
         Clean and tokenize text for matching.
         
@@ -168,7 +209,7 @@ class TidalProvider:
         return set(cleaned.split())
 
     @retry_with_backoff(max_retries=3, exceptions=(Exception,))
-    def _resolve_best_node(self, title: str, artist: str) -> Dict[str, Any]:
+    def _resolve_best_node(self, title: Optional[str], artist: Optional[str]) -> Resolution:
         """
         Resolve best matching track from Tidal.
         
@@ -196,7 +237,7 @@ class TidalProvider:
             req_title_set = self._clean(title)
             anchor = re.sub(r'[^a-z0-9]', '', artist.lower().split()[0]) if artist else ""
             
-            candidates = []
+            candidates: List[_Candidate] = []
             
             for track in res['tracks']:
                 try:
@@ -210,13 +251,16 @@ class TidalProvider:
                         score = len(intersection) / len(req_title_set)
                     
                     # Check artist anchor match
+                    if track.artist is None or track.artist.name is None:
+                        logger.warning(f"Error processing track {track.name}: it has no artist name")
+                        continue
                     artist_name_clean = re.sub(r'[^a-z0-9]', '', track.artist.name.lower())
                     artist_match = anchor in artist_name_clean if anchor else True
                     
                     # Filter by minimum score and artist match
                     if artist_match and score > MIN_MATCH_SCORE:
                         # Quality weighting
-                        quality = getattr(track, 'audio_quality', 'LOSSLESS')
+                        quality = track.audio_quality if track.audio_quality is not None else 'LOSSLESS'
                         if "HI_RES" in quality:
                             q_weight = HI_RES_QUALITY_WEIGHT
                         elif "LOSSLESS" in quality:
@@ -256,7 +300,13 @@ class TidalProvider:
             logger.error(f"Error resolving track {title} by {artist}: {e}", exc_info=self.debug)
             return {"status": TrackResolutionStatus.FAILED.value, "match": None, "score": 0.0}
 
-    def publish(self, name: str, tracks: List[Dict[str, Any]], replace: bool = False, metrics: Optional[Any] = None) -> None:
+    def publish(
+        self,
+        name: str,
+        tracks: Sequence[Mapping[str, object]],
+        replace: bool = False,
+        metrics: Optional[MetricsCollector] = None,
+    ) -> None:
         """
         Publish tracks to a Tidal playlist.
         
@@ -277,10 +327,10 @@ class TidalProvider:
         logger.info(f"Publishing {len(tracks)} tracks to playlist: {name}")
         print(f"\n{BLUE}{'━'*120}{RESET}\n{BOLD}SYNCING TO TIDAL:{RESET} {CYAN}{name}{RESET}\n{BLUE}{'━'*120}{RESET}")
         
-        valid_ids = []
+        valid_ids: List[int] = []
         skipped_count = 0
         start_time = time.perf_counter()
-        track_display_data = []  # Store track data for display
+        track_display_data: List[_PublishRow] = []  # Store track data for display
         
         # Process tracks with spinner
         spinner = Spinner("Processing tracks...")
@@ -293,19 +343,22 @@ class TidalProvider:
                 skipped_count += 1
                 continue
             
-            # Ensure tidal_id is an integer (tidalapi requires int, not str)
+            # Ensure tidal_id is a whole number. tidalapi gets it as a string later.
             try:
+                if not isinstance(tidal_id, (str, int, float)):
+                    raise TypeError(f"tidal_id is a {type(tidal_id).__name__}")
                 valid_ids.append(int(tidal_id))
             except (ValueError, TypeError):
                 logger.debug(f"Invalid tidal_id: {tidal_id}")
                 skipped_count += 1
                 continue
-            quality = track.get('quality', '')
+            quality = _str_field(track, 'quality', '')
             q_tag = f"{MAGENTA}HI-RES{RESET}" if "HI_RES" in quality else f"{CYAN}HiFi{RESET}"
-            score = track.get('score', 0.0)
+            raw_score = track.get('score', 0.0)
+            score = float(raw_score) if isinstance(raw_score, (int, float)) else 0.0
             
-            title = track.get('title', 'Unknown')[:33]
-            artist = track.get('artist', 'Unknown')[:25]
+            title = _str_field(track, 'title', 'Unknown')[:33]
+            artist = _str_field(track, 'artist', 'Unknown')[:25]
             
             # Store for display after spinner stops
             track_display_data.append({
@@ -346,11 +399,15 @@ class TidalProvider:
         
         try:
             # Find or create playlist
-            target_playlist = None
+            target_playlist: Optional[tidalapi.playlist.UserPlaylist] = None
+            user = self.session.user
             with Spinner("Locating playlist..."):
                 try:
-                    for playlist in self.session.user.playlists():
-                        if playlist.name == name:
+                    if not isinstance(user, tidalapi.user.LoggedInUser):
+                        raise RuntimeError("not logged in to Tidal")
+                    for playlist in user.playlists():
+                        # Only a playlist that the account owns can be changed.
+                        if isinstance(playlist, tidalapi.playlist.UserPlaylist) and playlist.name == name:
                             target_playlist = playlist
                             break
                 except Exception as e:
@@ -361,7 +418,7 @@ class TidalProvider:
                 with Spinner("Clearing existing playlist..."):
                     try:
                         for item in target_playlist.items():
-                            target_playlist.remove_by_id(item.id)
+                            target_playlist.remove_by_id(str(item.id))
                     except Exception as e:
                         handle_error_with_raise(e, "Failed to clear existing playlist", logger)
             
@@ -369,7 +426,7 @@ class TidalProvider:
                 logger.info(f"Creating new playlist: {name}")
                 with Spinner("Creating playlist..."):
                     try:
-                        target_playlist = self.session.user.create_playlist(name, "AI Generated")
+                        target_playlist = user.create_playlist(name, "AI Generated")
                     except Exception as e:
                         handle_error_with_raise(e, "Failed to create playlist", logger)
             
@@ -377,7 +434,8 @@ class TidalProvider:
             logger.info(f"Adding {len(valid_ids)} tracks to playlist")
             with Spinner(f"Adding {len(valid_ids)} tracks to playlist..."):
                 try:
-                    target_playlist.add(valid_ids)
+                    # tidalapi takes the IDs as strings and joins them into one field.
+                    target_playlist.add([str(track_id) for track_id in valid_ids])
                     elapsed = time.perf_counter() - start_time
                     logger.info(f"Successfully published {len(valid_ids)} tracks in {elapsed:.2f}s")
                     print(f"\n{GREEN}{BOLD}✔ SUCCESS:{RESET} {len(valid_ids)} nodes committed.")

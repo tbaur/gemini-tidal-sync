@@ -19,13 +19,13 @@ import json
 import logging
 import subprocess
 import sys
-from typing import Optional, Dict, Any
+from typing import Dict, Mapping, Optional
 
 from constants import KEYCHAIN_SERVICE, LOGGER_NAME
 
 logger = logging.getLogger(f"{LOGGER_NAME}.keychain")
 
-def _run_security_command(args: list, input_data: Optional[str] = None) -> tuple[bool, str]:
+def _run_security_command(args: list[str], input_data: Optional[str] = None) -> tuple[bool, str]:
     """
     Run a security command-line tool command.
     
@@ -193,8 +193,34 @@ TIDAL_ACCOUNT = "tidal"
 TIDAL_SESSION_FIELDS = ("token_type", "access_token", "refresh_token")
 LEGACY_TIDAL_SESSION_KEY = "tidal_session"
 
+# A Tidal session: each field in TIDAL_SESSION_FIELDS maps to its token, or
+# to None when the token is missing.
+TidalSession = Dict[str, Optional[str]]
 
-def store_tidal_session(session_data: Dict[str, Any]) -> bool:
+
+def parse_tidal_session(data: object) -> Optional[TidalSession]:
+    """
+    Read a Tidal session from data that came from outside the program.
+
+    Keeps only the session fields. A field that is not a string becomes None.
+
+    Args:
+        data: Parsed JSON, from Keychain or the config file
+
+    Returns:
+        The session fields that data has, or None if data is not an object
+    """
+    if not isinstance(data, dict):
+        return None
+    session: TidalSession = {}
+    for field in TIDAL_SESSION_FIELDS:
+        if field in data:
+            value = data[field]
+            session[field] = value if isinstance(value, str) else None
+    return session
+
+
+def store_tidal_session(session_data: Mapping[str, object]) -> bool:
     """
     Store Tidal session data in Keychain, one item per field.
 
@@ -220,7 +246,7 @@ def store_tidal_session(session_data: Dict[str, Any]) -> bool:
         logger.error(f"Failed to store Tidal session: {e}")
         return False
 
-def get_tidal_session() -> Optional[Dict[str, Any]]:
+def get_tidal_session() -> Optional[TidalSession]:
     """
     Retrieve Tidal session data from Keychain.
 
@@ -231,12 +257,17 @@ def get_tidal_session() -> Optional[Dict[str, Any]]:
         Dictionary containing session data, or None if not found
     """
     try:
-        fields = {field: get_secret(f"tidal_{field}", account=TIDAL_ACCOUNT) for field in TIDAL_SESSION_FIELDS}
+        fields: TidalSession = {
+            field: get_secret(f"tidal_{field}", account=TIDAL_ACCOUNT) for field in TIDAL_SESSION_FIELDS
+        }
         if fields["access_token"]:
             return fields
         json_data = get_secret(LEGACY_TIDAL_SESSION_KEY, account=TIDAL_ACCOUNT)
         if json_data:
-            return json.loads(json_data)
+            session = parse_tidal_session(json.loads(json_data))
+            if session is None:
+                logger.error("Tidal session data in Keychain is not a JSON object")
+            return session
         return None
     except json.JSONDecodeError as e:
         logger.error(f"Failed to parse Tidal session data: {e}")
@@ -251,7 +282,7 @@ def delete_tidal_session() -> None:
         delete_secret(f"tidal_{field}", account=TIDAL_ACCOUNT)
     delete_secret(LEGACY_TIDAL_SESSION_KEY, account=TIDAL_ACCOUNT)
 
-def migrate_secrets_from_config(config: Dict[str, Any]) -> bool:
+def migrate_secrets_from_config(config: Mapping[str, object]) -> bool:
     """
     Migrate secrets from config.json to Keychain.
     
@@ -268,16 +299,18 @@ def migrate_secrets_from_config(config: Dict[str, Any]) -> bool:
     migrated = False
     
     # Migrate Gemini API key
-    if "GEMINI" in config and "API_KEY" in config["GEMINI"]:
-        api_key = config["GEMINI"].get("API_KEY")
-        if api_key and len(api_key) >= 10:
+    gemini = config.get("GEMINI")
+    if isinstance(gemini, dict) and "API_KEY" in gemini:
+        api_key = gemini.get("API_KEY")
+        if isinstance(api_key, str) and len(api_key) >= 10:
             if store_secret("gemini_api_key", api_key):
                 migrated = True
                 logger.info("Migrated Gemini API key to Keychain")
     
     # Migrate Tidal session data
-    if "TIDAL" in config and "SESSION_DATA" in config["TIDAL"]:
-        session_data = config["TIDAL"].get("SESSION_DATA", {})
+    tidal = config.get("TIDAL")
+    if isinstance(tidal, dict) and "SESSION_DATA" in tidal:
+        session_data = tidal.get("SESSION_DATA", {})
         if session_data and isinstance(session_data, dict):
             # Only migrate if there's actual session data
             if session_data.get("access_token"):

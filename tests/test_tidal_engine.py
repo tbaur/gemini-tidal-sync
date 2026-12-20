@@ -19,12 +19,14 @@ import json
 import os
 import sys
 import tempfile
+from typing import NoReturn
 from unittest.mock import Mock, MagicMock, patch, mock_open
 import pytest
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tidalapi.playlist import Playlist, UserPlaylist
 from tidal_engine import TidalProvider
 from constants import MIN_MATCH_SCORE, TrackResolutionStatus
 from utils import set_config_permissions
@@ -33,8 +35,8 @@ from utils import set_config_permissions
 class TestTidalProvider:
     """Test TidalProvider class."""
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_init(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_init(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test TidalProvider initialization."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path, debug=False)
@@ -44,27 +46,28 @@ class TestTidalProvider:
         assert provider.debug is False
         assert provider.session is not None
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_init_debug_mode(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_init_debug_mode(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test TidalProvider initialization with debug mode."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path, debug=True)
         
         assert provider.debug is True
     
-    @patch('tidal_engine.tidalapi.Session')
+    @patch('tidal_engine.tidalapi.session.Session')
     @patch('tidal_engine.store_tidal_session')
     @patch('tidal_engine.sys')
-    def test_save_session_data(self, mock_sys, mock_store_session, mock_session_class, sample_config, temp_dir):
+    def test_save_session_data(self, mock_sys: MagicMock, mock_store_session: MagicMock, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test saving session data."""
         mock_sys.platform = "darwin"  # macOS
         mock_store_session.return_value = True
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
+        session = mock_session_class.return_value
         
-        provider.session.token_type = "Bearer"
-        provider.session.access_token = "new_token"
-        provider.session.refresh_token = "new_refresh"
+        session.token_type = "Bearer"
+        session.access_token = "new_token"
+        session.refresh_token = "new_refresh"
         
         provider._save_session_data()
         
@@ -75,10 +78,10 @@ class TestTidalProvider:
         assert call_args['access_token'] == "new_token"
         assert call_args['refresh_token'] == "new_refresh"
     
-    @patch('tidal_engine.tidalapi.Session')
+    @patch('tidal_engine.tidalapi.session.Session')
     @patch('tidal_engine.get_tidal_session')
     @patch('tidal_engine.sys')
-    def test_authenticate_with_existing_session(self, mock_sys, mock_get_session, mock_session_class, sample_config, temp_dir):
+    def test_authenticate_with_existing_session(self, mock_sys: MagicMock, mock_get_session: MagicMock, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test authentication with existing valid session."""
         mock_sys.platform = "darwin"  # macOS
         mock_get_session.return_value = {
@@ -88,31 +91,33 @@ class TestTidalProvider:
         }
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
-        provider.session.check_login.return_value = True
+        session = mock_session_class.return_value
+        session.check_login.return_value = True
         
         result = provider.authenticate()
         
         assert result is True
-        provider.session.load_oauth_session.assert_called_once()
+        session.load_oauth_session.assert_called_once()
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_authenticate_requires_oauth(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_authenticate_requires_oauth(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test authentication triggers OAuth when needed."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
-        provider.session.check_login.return_value = False
-        provider.session.login_oauth_simple = MagicMock()
-        provider.session.token_type = "Bearer"
-        provider.session.access_token = "token"
-        provider.session.refresh_token = "refresh"
+        session = mock_session_class.return_value
+        session.check_login.return_value = False
+        session.login_oauth_simple = MagicMock()
+        session.token_type = "Bearer"
+        session.access_token = "token"
+        session.refresh_token = "refresh"
         
         result = provider.authenticate()
         
         assert result is True
-        provider.session.login_oauth_simple.assert_called_once()
+        session.login_oauth_simple.assert_called_once()
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_clean_text(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_clean_text(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test text cleaning function."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -137,8 +142,8 @@ class TestTidalProvider:
         result = provider._clean(None)
         assert result == set()
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_success(self, mock_session_class, sample_config, temp_dir, mock_tidal_session):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_success(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
         """Test successful track resolution."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -150,13 +155,13 @@ class TestTidalProvider:
         assert result['match'] is not None
         assert result['score'] > 0
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_no_match(self, mock_session_class, sample_config, temp_dir, mock_tidal_session):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_no_match(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
         """Test track resolution with no match."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
         provider.session = mock_tidal_session
-        provider.session.search.return_value = {'tracks': []}
+        mock_tidal_session.search.return_value = {'tracks': []}
         
         result = provider._resolve_best_node("Nonexistent Track", "Unknown Artist")
         
@@ -164,8 +169,8 @@ class TestTidalProvider:
         assert result['match'] is None
         assert result['score'] == 0.0
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_invalid_input(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_invalid_input(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test track resolution with invalid input."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -176,8 +181,8 @@ class TestTidalProvider:
         result = provider._resolve_best_node(None, None)
         assert result['status'] == "FAILED"
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_low_score(self, mock_session_class, sample_config, temp_dir, mock_tidal_session):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_low_score(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
         """Test track resolution filters low scores."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -191,46 +196,46 @@ class TestTidalProvider:
         mock_track.artist = mock_artist
         
         provider.session = mock_tidal_session
-        provider.session.search.return_value = {'tracks': [mock_track]}
+        mock_tidal_session.search.return_value = {'tracks': [mock_track]}
         
         result = provider._resolve_best_node("Test Track", "Test Artist")
         
         # Should fail because score is too low
         assert result['status'] == "FAILED"
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_publish_creates_playlist(self, mock_session_class, sample_config, temp_dir, mock_tidal_session, sample_tracks_list):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_publish_creates_playlist(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock, sample_tracks_list: list[dict[str, object]]) -> None:
         """Test publishing creates new playlist."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
         provider.session = mock_tidal_session
-        provider.session.user.playlists.return_value = []  # No existing playlists
+        mock_tidal_session.user.playlists.return_value = []  # No existing playlists
         
         provider.publish("New Playlist", sample_tracks_list, replace=False, metrics=None)
         
-        provider.session.user.create_playlist.assert_called_once_with("New Playlist", "AI Generated")
+        mock_tidal_session.user.create_playlist.assert_called_once_with("New Playlist", "AI Generated")
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_publish_replaces_existing(self, mock_session_class, sample_config, temp_dir, mock_tidal_session, sample_tracks_list):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_publish_replaces_existing(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock, sample_tracks_list: list[dict[str, object]]) -> None:
         """Test publishing replaces existing playlist."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
         
-        mock_playlist = MagicMock()
+        mock_playlist = MagicMock(spec=UserPlaylist)
         mock_playlist.name = "Existing Playlist"
         mock_item = MagicMock()
         mock_item.id = "item1"
         mock_playlist.items.return_value = [mock_item]
         
         provider.session = mock_tidal_session
-        provider.session.user.playlists.return_value = [mock_playlist]
+        mock_tidal_session.user.playlists.return_value = [mock_playlist]
         
         provider.publish("Existing Playlist", sample_tracks_list, replace=True, metrics=None)
         
         mock_playlist.remove_by_id.assert_called_once_with("item1")
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_publish_empty_tracks(self, mock_session_class, sample_config, temp_dir, mock_tidal_session):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_publish_empty_tracks(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
         """Test publishing with empty tracks list."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -239,10 +244,10 @@ class TestTidalProvider:
         provider.publish("Empty Playlist", [], replace=False, metrics=None)
         
         # Should not create playlist or add tracks
-        provider.session.user.create_playlist.assert_not_called()
+        mock_tidal_session.user.create_playlist.assert_not_called()
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_publish_filters_tracks_without_id(self, mock_session_class, sample_config, temp_dir, mock_tidal_session):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_publish_filters_tracks_without_id(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
         """Test publishing filters tracks without tidal_id."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -255,18 +260,18 @@ class TestTidalProvider:
         
         provider.publish("Test Playlist", tracks_without_id, replace=False, metrics=None)
         
-        # Should only add track with tidal_id (converted to int)
-        mock_playlist = provider.session.user.create_playlist.return_value
+        # Should only add track with tidal_id, as the string tidalapi takes
+        mock_playlist = mock_tidal_session.user.create_playlist.return_value
         mock_playlist.add.assert_called_once()
         call_args = mock_playlist.add.call_args[0][0]
         assert len(call_args) == 1
-        assert call_args[0] == 12345  # tidal_id is converted to int
+        assert call_args[0] == "12345"
     
-    @patch('tidal_engine.tidalapi.Session')
+    @patch('tidal_engine.tidalapi.session.Session')
     @patch('tidal_engine.get_tidal_session')
     @patch('tidal_engine.store_tidal_session')
     @patch('tidal_engine.sys')
-    def test_authenticate_load_session_fails(self, mock_sys, mock_store_session, mock_get_session, mock_session_class, sample_config, temp_dir):
+    def test_authenticate_load_session_fails(self, mock_sys: MagicMock, mock_store_session: MagicMock, mock_get_session: MagicMock, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         mock_sys.platform = "darwin"
         """Test authentication when loading existing session fails."""
         mock_get_session.return_value = {
@@ -277,77 +282,82 @@ class TestTidalProvider:
         mock_store_session.return_value = True
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
-        provider.session.load_oauth_session.side_effect = Exception("Session expired")
-        provider.session.check_login.return_value = False
-        provider.session.login_oauth_simple = MagicMock()
+        session = mock_session_class.return_value
+        session.load_oauth_session.side_effect = Exception("Session expired")
+        session.check_login.return_value = False
+        session.login_oauth_simple = MagicMock()
         # Set real string values, not MagicMock - use type() to ensure they're strings
-        provider.session.token_type = "Bearer"
-        provider.session.access_token = "new_token"
-        provider.session.refresh_token = "new_refresh"
+        session.token_type = "Bearer"
+        session.access_token = "new_token"
+        session.refresh_token = "new_refresh"
         
         result = provider.authenticate()
         assert result is True
-        provider.session.login_oauth_simple.assert_called_once()
+        session.login_oauth_simple.assert_called_once()
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_authenticate_oauth_fails(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_authenticate_oauth_fails(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test authentication when OAuth fails."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
-        provider.session.check_login.return_value = False
-        provider.session.login_oauth_simple.side_effect = Exception("OAuth failed")
+        session = mock_session_class.return_value
+        session.check_login.return_value = False
+        session.login_oauth_simple.side_effect = Exception("OAuth failed")
         
         with pytest.raises(Exception):
             provider.authenticate()
     
-    @patch('tidal_engine.tidalapi.Session')
+    @patch('tidal_engine.tidalapi.session.Session')
     @patch('tidal_engine.get_tidal_session')
     @patch('tidal_engine.sys')
-    def test_authenticate_tidal_error(self, mock_sys, mock_get_session, mock_session_class, sample_config, temp_dir):
+    def test_authenticate_tidal_error(self, mock_sys: MagicMock, mock_get_session: MagicMock, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         mock_sys.platform = "darwin"
         """Test authentication handles TidalAPIError."""
         import tidalapi
         mock_get_session.return_value = None
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
-        provider.session.check_login.side_effect = tidalapi.exceptions.TidalAPIError("API error")
+        session = mock_session_class.return_value
+        session.check_login.side_effect = tidalapi.exceptions.TidalAPIError("API error")
         
         with pytest.raises(tidalapi.exceptions.TidalAPIError):
             provider.authenticate()
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_tidal_error(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_tidal_error(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test resolve_best_node handles TidalAPIError."""
         import tidalapi
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
-        provider.session.search.side_effect = tidalapi.exceptions.TidalAPIError("API error")
+        session = mock_session_class.return_value
+        session.search.side_effect = tidalapi.exceptions.TidalAPIError("API error")
         
         result = provider._resolve_best_node("Test Track", "Test Artist")
         assert result['status'] == "FAILED"
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_exception_handling(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_exception_handling(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test resolve_best_node handles exceptions in track processing."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
+        session = mock_session_class.return_value
         
         # Create a track that will raise an exception when processed
         mock_track = MagicMock()
         mock_track.name = "Test Track"
         # Make artist access raise an AttributeError
-        def raise_error():
+        def raise_error() -> NoReturn:
             raise AttributeError("No artist")
         mock_track.artist = property(lambda self: raise_error())
         
-        provider.session.search.return_value = {'tracks': [mock_track]}
+        session.search.return_value = {'tracks': [mock_track]}
         
         result = provider._resolve_best_node("Test Track", "Test Artist")
         # Should handle gracefully
         assert result['status'] in ["STRICT", "FAILED"]
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_empty_title_set(self, mock_session_class, sample_config, temp_dir, mock_tidal_session):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_empty_title_set(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
         """Test resolve_best_node with empty title set."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -361,15 +371,15 @@ class TestTidalProvider:
         mock_artist.name = "Test Artist"
         mock_track.artist = mock_artist
         
-        provider.session.search.return_value = {'tracks': [mock_track]}
+        mock_tidal_session.search.return_value = {'tracks': [mock_track]}
         
         result = provider._resolve_best_node("", "Test Artist")
         assert result['status'] == "FAILED"
     
-    @patch('tidal_engine.tidalapi.Session')
+    @patch('tidal_engine.tidalapi.session.Session')
     @patch('tidal_engine.get_tidal_session')
     @patch('tidal_engine.sys')
-    def test_publish_tidal_error(self, mock_sys, mock_get_session, mock_session_class, sample_config, temp_dir, mock_tidal_session, sample_tracks_list):
+    def test_publish_tidal_error(self, mock_sys: MagicMock, mock_get_session: MagicMock, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock, sample_tracks_list: list[dict[str, object]]) -> None:
         mock_sys.platform = "darwin"
         """Test publish handles TidalAPIError."""
         import tidalapi
@@ -377,35 +387,35 @@ class TestTidalProvider:
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
         provider.session = mock_tidal_session
-        provider.session.check_login.return_value = True  # Authenticate succeeds
-        provider.session.user.playlists.side_effect = tidalapi.exceptions.TidalAPIError("API error")
+        mock_tidal_session.check_login.return_value = True  # Authenticate succeeds
+        mock_tidal_session.user.playlists.side_effect = tidalapi.exceptions.TidalAPIError("API error")
         
         with pytest.raises(tidalapi.exceptions.TidalAPIError):
             provider.publish("Test Playlist", sample_tracks_list, replace=False, metrics=None)
     
-    @patch('tidal_engine.tidalapi.Session')
+    @patch('tidal_engine.tidalapi.session.Session')
     @patch('tidal_engine.get_tidal_session')
     @patch('tidal_engine.sys')
-    def test_publish_exception_handling(self, mock_sys, mock_get_session, mock_session_class, sample_config, temp_dir, mock_tidal_session, sample_tracks_list):
+    def test_publish_exception_handling(self, mock_sys: MagicMock, mock_get_session: MagicMock, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock, sample_tracks_list: list[dict[str, object]]) -> None:
         mock_sys.platform = "darwin"
         """Test publish handles general exceptions."""
         mock_get_session.return_value = None
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
         provider.session = mock_tidal_session
-        provider.session.check_login.return_value = True  # Authenticate succeeds
+        mock_tidal_session.check_login.return_value = True  # Authenticate succeeds
         # Make playlists() return an empty iterator (no existing playlists)
-        provider.session.user.playlists.return_value = iter([])
+        mock_tidal_session.user.playlists.return_value = iter([])
         # Make create_playlist raise an exception
-        provider.session.user.create_playlist.side_effect = Exception("Unexpected error")
+        mock_tidal_session.user.create_playlist.side_effect = Exception("Unexpected error")
         
         with pytest.raises(Exception, match="Unexpected error"):
             provider.publish("Test Playlist", sample_tracks_list, replace=False, metrics=None)
     
-    @patch('tidal_engine.tidalapi.Session')
+    @patch('tidal_engine.tidalapi.session.Session')
     @patch('tidal_engine.store_tidal_session')
     @patch('tidal_engine.sys')
-    def test_save_session_data_sets_permissions(self, mock_sys, mock_store_session, mock_session_class, sample_config, temp_dir):
+    def test_save_session_data_sets_permissions(self, mock_sys: MagicMock, mock_store_session: MagicMock, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         mock_sys.platform = "darwin"
         """Test that save_session_data stores to Keychain on macOS."""
         mock_store_session.return_value = True
@@ -418,9 +428,8 @@ class TestTidalProvider:
             access_token = "token"
             refresh_token = None
         
-        provider.session = MockSession()
-        
-        provider._save_session_data()
+        with patch.object(provider, "session", MockSession()):
+            provider._save_session_data()
         # Verify store_tidal_session was called (Keychain storage)
         mock_store_session.assert_called_once()
         call_args = mock_store_session.call_args[0][0]
@@ -428,18 +437,19 @@ class TestTidalProvider:
         assert call_args['access_token'] == "token"
         assert call_args['refresh_token'] is None
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_no_tracks_key(self, mock_session_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_no_tracks_key(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test resolve_best_node when search result has no tracks key."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
-        provider.session.search.return_value = {}  # No 'tracks' key
+        session = mock_session_class.return_value
+        session.search.return_value = {}  # No 'tracks' key
         
         result = provider._resolve_best_node("Test Track", "Test Artist")
         assert result['status'] == "FAILED"
     
-    @patch('tidal_engine.tidalapi.Session')
-    def test_resolve_best_node_quality_weighting(self, mock_session_class, sample_config, temp_dir, mock_tidal_session):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_quality_weighting(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
         """Test resolve_best_node quality weighting."""
         config_path = os.path.join(temp_dir, "config.json")
         provider = TidalProvider(sample_config, config_path)
@@ -464,10 +474,56 @@ class TestTidalProvider:
         lossless_track.artist = hi_res_artist
         lossless_track.album = hi_res_album
         
-        provider.session.search.return_value = {'tracks': [lossless_track, hi_res_track]}
+        mock_tidal_session.search.return_value = {'tracks': [lossless_track, hi_res_track]}
         
         result = provider._resolve_best_node("Test Track", "Test Artist")
         # Should prefer HI_RES
         assert result['status'] == "STRICT"
-        assert "HI_RES" in result['match'].audio_quality or result['match'].audio_quality == "HI_RES"
+        assert result['match'] is not None
+        quality = result['match'].audio_quality
+        assert quality is not None
+        assert "HI_RES" in quality or quality == "HI_RES"
+
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_resolve_best_node_track_without_quality(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
+        """A track that Tidal gives no audio quality still matches, weighted as lossless."""
+        provider = TidalProvider(sample_config, os.path.join(temp_dir, "config.json"))
+        provider.session = mock_tidal_session
+        track = MagicMock()
+        track.name = "Test Track"
+        track.audio_quality = None
+        track.artist.name = "Test Artist"
+        mock_tidal_session.search.return_value = {'tracks': [track]}
+
+        result = provider._resolve_best_node("Test Track", "Test Artist")
+
+        assert result['status'] == "STRICT"
+        assert result['match'] is track
+
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_publish_skips_a_followed_playlist_with_the_same_name(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock, sample_tracks_list: list[dict[str, object]]) -> None:
+        """Publish changes only a playlist that the account owns, and creates one otherwise."""
+        provider = TidalProvider(sample_config, os.path.join(temp_dir, "config.json"))
+        followed = MagicMock(spec=Playlist)
+        followed.name = "Shared Name"
+        provider.session = mock_tidal_session
+        mock_tidal_session.user.playlists.return_value = [followed]
+
+        provider.publish("Shared Name", sample_tracks_list, replace=True, metrics=None)
+
+        mock_tidal_session.user.create_playlist.assert_called_once_with("Shared Name", "AI Generated")
+        followed.items.assert_not_called()
+
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_publish_survives_cache_fields_of_the_wrong_type(self, mock_session_class: MagicMock, sample_config: dict[str, object], temp_dir: str, mock_tidal_session: MagicMock) -> None:
+        """Cached tracks are JSON from disk. A null title or score shows a default instead of stopping publish."""
+        provider = TidalProvider(sample_config, os.path.join(temp_dir, "config.json"))
+        provider.session = mock_tidal_session
+        cached: list[dict[str, object]] = [
+            {"title": None, "artist": None, "quality": None, "score": None, "tidal_id": "12345"},
+        ]
+
+        provider.publish("Test Playlist", cached, replace=False, metrics=None)
+
+        mock_tidal_session.user.create_playlist.return_value.add.assert_called_once_with(["12345"])
 

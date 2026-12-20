@@ -35,6 +35,7 @@ Example: `feat: add /shuffle chat command`
 
 - [ ] Tests added/updated
 - [ ] Tests pass (`pytest`)
+- [ ] `make typecheck` passes
 - [ ] Documentation updated if needed
 - [ ] Descriptive PR title (Conventional Commits)
 
@@ -47,12 +48,13 @@ cd gemini-tidal-sync
 make dev
 ```
 
-`make dev` builds `.venv` from `requirements-dev.txt`, which pins every development tool, and everything those tools need, to one version with its hashes, plus the runtime packages in `requirements.txt`. To change a tool, edit `requirements-dev.in` and run `make lock`, which picks releases that are at least 3 days old. `make lint`, `make test` and `make audit` run what CI runs, and `make help` lists the targets.
+`make dev` builds `.venv` from `requirements-dev.txt`, which pins every development tool, and everything those tools need, to one version with its hashes, plus the runtime packages in `requirements.txt`. To change a tool, edit `requirements-dev.in` and run `make lock`, which picks releases that are at least 3 days old. `make lint`, `make typecheck`, `make test` and `make audit` run what CI runs. `make check` runs lint, typecheck and test together, and `make help` lists the targets.
 
 ## Code Style
 
 - Follow PEP 8
-- Use type hints for all functions
+- Use type hints for all functions. `make typecheck` runs `mypy --strict` on the tool and the tests, with the settings in `pyproject.toml`.
+- Data from outside the program, such as JSON files, API responses and Keychain output, starts as `object`. Check it with `isinstance` before you use it, instead of using `Any` or `cast`.
 - Add docstrings to public functions
 - Maximum line length: 100 characters
 - Use f-strings for formatting
@@ -63,6 +65,7 @@ make dev
 make test                                       # All tests, with coverage
 .venv/bin/python -m pytest tests/test_main.py -v  # One file
 make lint                                       # flake8 and pylint errors, as CI runs them
+make typecheck                                  # mypy --strict, as CI runs it
 ```
 
 Requirements:

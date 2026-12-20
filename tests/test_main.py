@@ -18,6 +18,7 @@ Tests for main module.
 Note: All tests automatically use mocked keychain and isolated config directory
 via conftest.py fixtures (mock_keychain_operations, isolate_config_directory).
 """
+import argparse
 import json
 import os
 import sys
@@ -31,13 +32,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Import main module components
 from main import Track, MusicCurator, ChatSession, print_help
+from metrics import MetricsCollector
 from constants import GEMINI_MODEL, GEMINI_3_FLASH, GEMINI_3_PRO, AVAILABLE_MODELS, CHAT_DEFAULT_LIMIT
 
 
 class TestTrack:
     """Test Track dataclass."""
     
-    def test_track_creation(self):
+    def test_track_creation(self) -> None:
         """Test creating a Track instance."""
         track = Track(
             title="Test Track",
@@ -61,7 +63,7 @@ class TestTrack:
         assert track.quality == "HI_RES"
         assert track.latency_ms == 150.5
     
-    def test_track_defaults(self):
+    def test_track_defaults(self) -> None:
         """Test Track with default values."""
         track = Track(title="Title", artist="Artist")
         
@@ -73,7 +75,7 @@ class TestTrack:
         assert track.quality == "N/A"
         assert track.latency_ms == 0.0
     
-    def test_track_asdict(self):
+    def test_track_asdict(self) -> None:
         """Test converting Track to dictionary."""
         track = Track(title="Title", artist="Artist", tidal_id="123")
         track_dict = track.__dict__
@@ -87,14 +89,14 @@ class TestTrack:
 class TestMusicCurator:
     """Test MusicCurator class."""
     
-    def setup_method(self):
+    def setup_method(self) -> None:
         """Initialize logger for each test."""
         import main
         from utils import setup_logging
         main.logger = setup_logging(debug=False)
     
     @patch('google.genai.Client')
-    def test_init(self, mock_client_class, sample_config):
+    def test_init(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test MusicCurator initialization."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -107,7 +109,7 @@ class TestMusicCurator:
         assert curator.client is not None
     
     @patch('google.genai.Client')
-    def test_init_gemini_3_detection(self, mock_client_class, sample_config):
+    def test_init_gemini_3_detection(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test Gemini 3 model detection."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -122,15 +124,15 @@ class TestMusicCurator:
         assert curator.is_gemini_3 is False
     
     @patch('google.genai.Client')
-    def test_init_missing_api_key(self, mock_client_class):
+    def test_init_missing_api_key(self, mock_client_class: MagicMock) -> None:
         """Test initialization fails without API key."""
-        config = {"GEMINI": {}}
+        config: dict[str, object] = {"GEMINI": {}}
         
         with pytest.raises(ValueError, match="API key"):
             MusicCurator(config)
     
     @patch('google.genai.Client')
-    def test_generate_track_list_success(self, mock_client_class, sample_config, mock_gemini_client):
+    def test_generate_track_list_success(self, mock_client_class: MagicMock, sample_config: dict[str, object], mock_gemini_client: MagicMock) -> None:
         """Test successful track list generation."""
         curator = MusicCurator(sample_config, model=GEMINI_MODEL)
         curator.client = mock_gemini_client
@@ -139,11 +141,12 @@ class TestMusicCurator:
         
         assert isinstance(tracks, list)
         assert len(tracks) > 0
+        assert isinstance(tracks[0], dict)
         assert "title" in tracks[0]
         assert "artist" in tracks[0]
     
     @patch('google.genai.Client')
-    def test_generate_track_list_empty_response(self, mock_client_class, sample_config):
+    def test_generate_track_list_empty_response(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test handling empty AI response."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -158,7 +161,7 @@ class TestMusicCurator:
         assert tracks == []
     
     @patch('google.genai.Client')
-    def test_generate_track_list_no_json(self, mock_client_class, sample_config):
+    def test_generate_track_list_no_json(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test handling response without JSON."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -173,7 +176,7 @@ class TestMusicCurator:
         assert tracks == []
     
     @patch('google.genai.Client')
-    def test_generate_track_list_invalid_json(self, mock_client_class, sample_config):
+    def test_generate_track_list_invalid_json(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test handling invalid JSON response."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -188,7 +191,7 @@ class TestMusicCurator:
         assert tracks == []
     
     @patch('google.genai.Client')
-    def test_generate_track_list_gemini_3_model(self, mock_client_class, sample_config):
+    def test_generate_track_list_gemini_3_model(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test Gemini 3 model is used correctly."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -209,7 +212,7 @@ class TestMusicCurator:
         assert call_args[1]['model'] == GEMINI_3_FLASH
     
     @patch('google.genai.Client')
-    def test_curate_success(self, mock_client_class, sample_config, mock_gemini_client, mock_tidal_session):
+    def test_curate_success(self, mock_client_class: MagicMock, sample_config: dict[str, object], mock_gemini_client: MagicMock, mock_tidal_session: MagicMock) -> None:
         """Test successful curation."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -222,18 +225,19 @@ class TestMusicCurator:
         
         # Mock TidalProvider
         mock_engine = MagicMock()
+        mock_match = MagicMock()
         mock_result = {
             'status': 'STRICT',
-            'match': MagicMock(),
+            'match': mock_match,
             'score': 0.95
         }
-        mock_result['match'].name = "Test Track"
-        mock_result['match'].id = "12345"
-        mock_result['match'].audio_quality = "HI_RES"
-        mock_result['match'].isrc = "USRC12345678"
-        mock_result['match'].artist.name = "Test Artist"
-        mock_result['match'].album.name = "Test Album"
-        mock_result['match'].album.release_date.year = 2020
+        mock_match.name = "Test Track"
+        mock_match.id = "12345"
+        mock_match.audio_quality = "HI_RES"
+        mock_match.isrc = "USRC12345678"
+        mock_match.artist.name = "Test Artist"
+        mock_match.album.name = "Test Album"
+        mock_match.album.release_date.year = 2020
         
         mock_engine._resolve_best_node.return_value = mock_result
         
@@ -244,7 +248,7 @@ class TestMusicCurator:
         assert isinstance(tracks[0], Track)
     
     @patch('google.genai.Client')
-    def test_curate_no_candidates(self, mock_client_class, sample_config):
+    def test_curate_no_candidates(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test curation with no candidates."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -261,7 +265,7 @@ class TestMusicCurator:
         assert tracks == []
     
     @patch('google.genai.Client')
-    def test_curate_respects_limit(self, mock_client_class, sample_config, mock_gemini_client):
+    def test_curate_respects_limit(self, mock_client_class: MagicMock, sample_config: dict[str, object], mock_gemini_client: MagicMock) -> None:
         """Test curation respects limit."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -277,18 +281,19 @@ class TestMusicCurator:
         curator.client = mock_client
         
         mock_engine = MagicMock()
+        mock_match = MagicMock()
         mock_result = {
             'status': 'STRICT',
-            'match': MagicMock(),
+            'match': mock_match,
             'score': 0.95
         }
-        mock_result['match'].name = "Test Track"
-        mock_result['match'].id = "12345"
-        mock_result['match'].audio_quality = "HI_RES"
-        mock_result['match'].isrc = "USRC12345678"
-        mock_result['match'].artist.name = "Test Artist"
-        mock_result['match'].album.name = "Test Album"
-        mock_result['match'].album.release_date.year = 2020
+        mock_match.name = "Test Track"
+        mock_match.id = "12345"
+        mock_match.audio_quality = "HI_RES"
+        mock_match.isrc = "USRC12345678"
+        mock_match.artist.name = "Test Artist"
+        mock_match.album.name = "Test Album"
+        mock_match.album.release_date.year = 2020
         
         mock_engine._resolve_best_node.return_value = mock_result
         
@@ -296,11 +301,49 @@ class TestMusicCurator:
         
         assert len(tracks) <= 3
 
+    @pytest.mark.parametrize("album_name", [None, "Test Album"])
+    @patch('google.genai.Client')
+    def test_curate_keeps_a_match_with_missing_details(self, mock_client_class: MagicMock, sample_config: dict[str, object], album_name: str | None) -> None:
+        """A match without ISRC, quality or album is kept once, with the defaults, and not counted as failed."""
+        mock_client = MagicMock()
+        mock_response = MagicMock()
+        mock_response.text = '[{"title": "Test Track", "artist": "Test Artist"}]'
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_class.return_value = mock_client
+
+        curator = MusicCurator(sample_config, model=GEMINI_MODEL)
+        curator.client = mock_client
+
+        mock_match = MagicMock()
+        mock_match.name = "Test Track"
+        mock_match.id = 12345
+        mock_match.audio_quality = None
+        mock_match.isrc = None
+        mock_match.artist.name = "Test Artist"
+        if album_name is None:
+            mock_match.album = None
+        else:
+            mock_match.album.name = album_name
+            mock_match.album.release_date = None
+        mock_engine = MagicMock()
+        mock_engine._resolve_best_node.return_value = {'status': 'STRICT', 'match': mock_match, 'score': 0.95}
+
+        metrics = MetricsCollector()
+        metrics.start_operation("Query")
+        tracks = curator.curate("test query", 5, mock_engine, metrics=metrics)
+
+        assert len(tracks) == 1
+        assert tracks[0].isrc == "N/A"
+        assert tracks[0].quality == "LOSSLESS"
+        assert tracks[0].album == (album_name or "UNKNOWN")
+        assert tracks[0].year == "N/A"
+        assert metrics.operations[0].items_failed == 0
+
 
 class TestPrintHelp:
     """Test help function."""
     
-    def test_print_help_output(self, capsys):
+    def test_print_help_output(self, capsys: pytest.CaptureFixture[str]) -> None:
         """Test help output contains expected sections."""
         print_help()
         captured = capsys.readouterr()
@@ -314,7 +357,7 @@ class TestPrintHelp:
         assert "EXAMPLES" in output
         assert "CONFIG" not in output  # CONFIG section was removed
     
-    def test_print_help_border_alignment(self, capsys):
+    def test_print_help_border_alignment(self, capsys: pytest.CaptureFixture[str]) -> None:
         """Test help format has proper structure."""
         import re
         print_help()
@@ -330,7 +373,7 @@ class TestPrintHelp:
             found = any(header in line for line in lines)
             assert found, f"Section '{header}' not found in help output"
     
-    def test_print_help_column_alignment(self, capsys):
+    def test_print_help_column_alignment(self, capsys: pytest.CaptureFixture[str]) -> None:
         """Test help commands section has proper formatting."""
         import re
         print_help()
@@ -375,7 +418,7 @@ class TestMainFunction:
     
     @patch('main.sys.argv', ['main.py', '--help'])
     @patch('main.print_help')
-    def test_main_help(self, mock_print_help):
+    def test_main_help(self, mock_print_help: MagicMock) -> None:
         """Test main function shows help."""
         from main import main
         try:
@@ -387,7 +430,7 @@ class TestMainFunction:
     @patch('main.sys.argv', ['main.py', 'reset'])
     @patch('main.os.path.exists')
     @patch('main.os.remove')
-    def test_main_reset(self, mock_remove, mock_exists, mock_keychain_operations):
+    def test_main_reset(self, mock_remove: MagicMock, mock_exists: MagicMock, mock_keychain_operations: dict[str, str]) -> None:
         """Test reset command.
         
         This test verifies that:
@@ -409,7 +452,7 @@ class TestMainFunction:
     @patch('main.sys.argv', ['main.py', 'reset'])
     @patch('main.sys.platform', 'darwin')
     @patch('main.os.path.exists', return_value=False)
-    def test_main_reset_clears_the_tidal_session(self, _exists, mock_keychain_operations):
+    def test_main_reset_clears_the_tidal_session(self, _exists: MagicMock, mock_keychain_operations: dict[str, str]) -> None:
         """Reset removes every Tidal session item, so the next run cannot sign in with old tokens."""
         for name in ("tidal_token_type", "tidal_access_token", "tidal_refresh_token", "tidal_session"):
             mock_keychain_operations[f"tidal:{name}"] = "value"
@@ -425,7 +468,7 @@ class TestMainFunction:
     @patch('main.sys.argv', ['main.py', 'rebuild'])
     @patch('main.os.path.exists')
     @patch('main.shutil.rmtree')
-    def test_main_rebuild(self, mock_rmtree, mock_exists, mock_keychain_operations):
+    def test_main_rebuild(self, mock_rmtree: MagicMock, mock_exists: MagicMock, mock_keychain_operations: dict[str, str]) -> None:
         """Test rebuild command.
         
         This test uses mocked keychain operations from conftest.py.
@@ -443,10 +486,11 @@ class TestMainFunction:
     @patch('main.sys.platform', 'darwin')
     @patch('main.sys.argv', ['main.py', 'keychain', 'get', 'GEMINI_API_KEY'])
     def test_keychain_get_hides_value(
-        self, mock_keychain_operations, capsys,
-    ):
+        self, mock_keychain_operations: dict[str, str], capsys: pytest.CaptureFixture[str],
+    ) -> None:
         """keychain get confirms presence without printing the secret."""
-        from main import get_secret, main, store_secret
+        from keychain_utils import get_secret, store_secret
+        from main import main
 
         store_secret('GEMINI_API_KEY', 'super-secret-value')
         assert get_secret('GEMINI_API_KEY') == 'super-secret-value'
@@ -463,8 +507,8 @@ class TestMainFunction:
     @patch('main.sys.platform', 'darwin')
     @patch('main.sys.argv', ['main.py', 'keychain', 'get', 'MISSING_KEY'])
     def test_keychain_get_missing(
-        self, mock_keychain_operations, capsys,
-    ):
+        self, mock_keychain_operations: dict[str, str], capsys: pytest.CaptureFixture[str],
+    ) -> None:
         """keychain get exits non-zero when the secret is absent."""
         from main import main
 
@@ -479,14 +523,14 @@ class TestMainFunction:
 class TestChatSession:
     """Test ChatSession class."""
     
-    def setup_method(self):
+    def setup_method(self) -> None:
         """Initialize logger for each test."""
         import main
         from utils import setup_logging
         main.logger = setup_logging(debug=False)
     
     @patch('google.genai.Client')
-    def test_init(self, mock_client_class, sample_config):
+    def test_init(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test ChatSession initialization."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -510,7 +554,7 @@ class TestChatSession:
         assert session.all_tracks == []
     
     @patch('google.genai.Client')
-    def test_build_context_prompt_no_history(self, mock_client_class, sample_config):
+    def test_build_context_prompt_no_history(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test context prompt building with no history."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -524,7 +568,7 @@ class TestChatSession:
         assert "Previous conversation context" not in prompt
     
     @patch('google.genai.Client')
-    def test_build_context_prompt_with_history(self, mock_client_class, sample_config):
+    def test_build_context_prompt_with_history(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test context prompt building with conversation history."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -548,7 +592,7 @@ class TestChatSession:
         assert "Take Five" in prompt
     
     @patch('google.genai.Client')
-    def test_process_message(self, mock_client_class, sample_config):
+    def test_process_message(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test processing a message adds to history."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -557,18 +601,19 @@ class TestChatSession:
         mock_client_class.return_value = mock_client
         
         mock_engine = MagicMock()
+        mock_match = MagicMock()
         mock_result = {
             'status': 'STRICT',
-            'match': MagicMock(),
+            'match': mock_match,
             'score': 0.95
         }
-        mock_result['match'].name = "Test Track"
-        mock_result['match'].id = "12345"
-        mock_result['match'].audio_quality = "HI_RES"
-        mock_result['match'].isrc = "USRC12345678"
-        mock_result['match'].artist.name = "Test Artist"
-        mock_result['match'].album.name = "Test Album"
-        mock_result['match'].album.release_date.year = 2020
+        mock_match.name = "Test Track"
+        mock_match.id = "12345"
+        mock_match.audio_quality = "HI_RES"
+        mock_match.isrc = "USRC12345678"
+        mock_match.artist.name = "Test Artist"
+        mock_match.album.name = "Test Album"
+        mock_match.album.release_date.year = 2020
         mock_engine._resolve_best_node.return_value = mock_result
         
         session = ChatSession(sample_config, mock_engine)
@@ -582,7 +627,7 @@ class TestChatSession:
         assert len(session.all_tracks) > 0
     
     @patch('google.genai.Client')
-    def test_get_session_tracks(self, mock_client_class, sample_config):
+    def test_get_session_tracks(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test retrieving all session tracks."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -602,7 +647,7 @@ class TestChatSession:
         assert tracks[1].title == "Track 2"
     
     @patch('google.genai.Client')
-    def test_clear_history(self, mock_client_class, sample_config):
+    def test_clear_history(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test clearing conversation history."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -625,7 +670,7 @@ class TestChatSession:
         assert len(session.all_tracks) == 1
     
     @patch('google.genai.Client')
-    def test_remove_tracks_by_artist(self, mock_client_class, sample_config):
+    def test_remove_tracks_by_artist(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test removing tracks by artist name."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -647,7 +692,7 @@ class TestChatSession:
         assert session.all_tracks[0].artist == "Other Artist"
     
     @patch('google.genai.Client')
-    def test_remove_tracks_by_title(self, mock_client_class, sample_config):
+    def test_remove_tracks_by_title(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test removing tracks by title."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -668,7 +713,7 @@ class TestChatSession:
         assert session.all_tracks[0].title == "Other Track"
     
     @patch('google.genai.Client')
-    def test_remove_tracks_no_match(self, mock_client_class, sample_config):
+    def test_remove_tracks_no_match(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test removing tracks with no matches."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -686,7 +731,7 @@ class TestChatSession:
         assert len(session.all_tracks) == 1
     
     @patch('google.genai.Client')
-    def test_remove_tracks_empty_list(self, mock_client_class, sample_config):
+    def test_remove_tracks_empty_list(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test removing tracks from empty list."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -699,7 +744,7 @@ class TestChatSession:
         assert removed == 0
     
     @patch('google.genai.Client')
-    def test_is_refinement_query_dont_like(self, mock_client_class, sample_config):
+    def test_is_refinement_query_dont_like(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test detecting 'I don't like' pattern."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -716,7 +761,7 @@ class TestChatSession:
         assert pattern == "this artist"
     
     @patch('google.genai.Client')
-    def test_is_refinement_query_remove(self, mock_client_class, sample_config):
+    def test_is_refinement_query_remove(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test detecting 'remove' pattern."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -733,7 +778,7 @@ class TestChatSession:
         assert pattern == "the jazz tracks"
     
     @patch('google.genai.Client')
-    def test_is_refinement_query_not_refinement(self, mock_client_class, sample_config):
+    def test_is_refinement_query_not_refinement(self, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test normal queries are not detected as refinements."""
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
@@ -757,7 +802,7 @@ class TestCLIArgumentParsing:
     work both before and after subcommands.
     """
     
-    def _create_parser(self):
+    def _create_parser(self) -> argparse.ArgumentParser:
         """Create argument parser matching main.py structure."""
         import argparse
         from constants import DEFAULT_LIMIT, CHAT_DEFAULT_LIMIT, GEMINI_MODEL
@@ -789,7 +834,7 @@ class TestCLIArgumentParsing:
         
         return parser
     
-    def test_query_flags_after_subcommand(self):
+    def test_query_flags_after_subcommand(self) -> None:
         """Verify --model, --limit, --debug work after 'query' subcommand."""
         parser = self._create_parser()
         args = parser.parse_args(['query', 'Jazz classics', '--model', '3-pro', '--limit', '20', '--debug'])
@@ -800,7 +845,7 @@ class TestCLIArgumentParsing:
         assert args.limit == 20
         assert args.debug is True
     
-    def test_query_flags_before_subcommand(self):
+    def test_query_flags_before_subcommand(self) -> None:
         """Verify command parses when flags are before 'query' subcommand.
         
         Note: When flags are before subcommand, the parent parser consumes them,
@@ -815,7 +860,7 @@ class TestCLIArgumentParsing:
         # Parent's --debug is consumed but subparser has its own default
         # This documents the argparse behavior - flags after subcommand is preferred
     
-    def test_query_flags_mixed_positions(self):
+    def test_query_flags_mixed_positions(self) -> None:
         """Verify flags work in mixed positions."""
         parser = self._create_parser()
         args = parser.parse_args(['query', 'Jazz classics', '--limit', '15', '--debug'])
@@ -824,7 +869,7 @@ class TestCLIArgumentParsing:
         assert args.limit == 15
         assert args.debug is True
     
-    def test_query_short_flags(self):
+    def test_query_short_flags(self) -> None:
         """Verify short flags (-m, -l, -d) work after subcommand."""
         parser = self._create_parser()
         args = parser.parse_args(['query', 'Jazz classics', '-m', '3-flash', '-l', '5', '-d'])
@@ -833,7 +878,7 @@ class TestCLIArgumentParsing:
         assert args.limit == 5
         assert args.debug is True
     
-    def test_publish_debug_after_subcommand(self):
+    def test_publish_debug_after_subcommand(self) -> None:
         """Verify --debug works after 'publish' subcommand."""
         parser = self._create_parser()
         args = parser.parse_args(['publish', 'tidal', '--name', 'My Playlist', '--debug'])
@@ -843,7 +888,7 @@ class TestCLIArgumentParsing:
         assert args.name == 'My Playlist'
         assert args.debug is True
     
-    def test_publish_all_flags(self):
+    def test_publish_all_flags(self) -> None:
         """Verify all publish flags work together."""
         parser = self._create_parser()
         args = parser.parse_args(['publish', 'tidal', '--name', 'Test', '--replace', '--debug'])
@@ -854,7 +899,7 @@ class TestCLIArgumentParsing:
         assert args.replace is True
         assert args.debug is True
     
-    def test_chat_command(self):
+    def test_chat_command(self) -> None:
         """Verify chat command parsing."""
         parser = self._create_parser()
         args = parser.parse_args(['chat'])
@@ -863,7 +908,7 @@ class TestCLIArgumentParsing:
         assert args.limit == CHAT_DEFAULT_LIMIT
         assert args.debug is False
     
-    def test_chat_with_flags(self):
+    def test_chat_with_flags(self) -> None:
         """Verify chat command with flags."""
         parser = self._create_parser()
         args = parser.parse_args(['chat', '--model', '3-pro', '--limit', '20', '--debug'])
@@ -873,7 +918,7 @@ class TestCLIArgumentParsing:
         assert args.limit == 20
         assert args.debug is True
     
-    def test_query_defaults_without_flags(self):
+    def test_query_defaults_without_flags(self) -> None:
         """Verify defaults are used when flags not specified."""
         from constants import DEFAULT_LIMIT, GEMINI_MODEL
         

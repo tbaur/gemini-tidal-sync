@@ -29,6 +29,9 @@ import pytest
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tidalapi.playlist import UserPlaylist
+from tidalapi.user import LoggedInUser
+
 from main import Track, MusicCurator
 from tidal_engine import TidalProvider
 from metrics import MetricsCollector
@@ -37,15 +40,15 @@ from metrics import MetricsCollector
 class TestEndToEndWorkflow:
     """Test end-to-end workflows."""
     
-    def setup_method(self):
+    def setup_method(self) -> None:
         """Initialize logger for each test."""
         import main
         from utils import setup_logging
         main.logger = setup_logging(debug=False)
     
     @patch('google.genai.Client')
-    @patch('tidal_engine.tidalapi.Session')
-    def test_query_and_publish_workflow(self, mock_session_class, mock_client_class, sample_config, temp_dir):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_query_and_publish_workflow(self, mock_session_class: MagicMock, mock_client_class: MagicMock, sample_config: dict[str, object], temp_dir: str) -> None:
         """Test complete query and publish workflow."""
         # Setup mocks
         mock_client = MagicMock()
@@ -71,10 +74,10 @@ class TestEndToEndWorkflow:
         mock_session.search.return_value = {'tracks': [mock_track]}
         
         # Mock playlist
-        mock_playlist = MagicMock()
+        mock_playlist = MagicMock(spec=UserPlaylist)
         mock_playlist.name = "Test Playlist"
         mock_playlist.items.return_value = []
-        mock_user = MagicMock()
+        mock_user = MagicMock(spec=LoggedInUser)
         mock_user.playlists.return_value = []
         mock_user.create_playlist.return_value = mock_playlist
         mock_session.user = mock_user
@@ -105,8 +108,8 @@ class TestEndToEndWorkflow:
         mock_playlist.add.assert_called_once()
     
     @patch('google.genai.Client')
-    @patch('tidal_engine.tidalapi.Session')
-    def test_model_selection_workflow(self, mock_session_class, mock_client_class, sample_config):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_model_selection_workflow(self, mock_session_class: MagicMock, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test different model selections work."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -130,8 +133,8 @@ class TestEndToEndWorkflow:
         assert curator3.is_gemini_3 is False
     
     @patch('google.genai.Client')
-    @patch('tidal_engine.tidalapi.Session')
-    def test_metrics_collection_workflow(self, mock_session_class, mock_client_class, sample_config):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_metrics_collection_workflow(self, mock_session_class: MagicMock, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test metrics collection during workflow."""
         from metrics import MetricsCollector
         
@@ -148,8 +151,8 @@ class TestEndToEndWorkflow:
         assert metrics.operations[0].success is True
     
     @patch('google.genai.Client')
-    @patch('tidal_engine.tidalapi.Session')
-    def test_error_handling_workflow(self, mock_session_class, mock_client_class, sample_config):
+    @patch('tidal_engine.tidalapi.session.Session')
+    def test_error_handling_workflow(self, mock_session_class: MagicMock, mock_client_class: MagicMock, sample_config: dict[str, object]) -> None:
         """Test error handling in workflow."""
         # Test API error
         mock_client = MagicMock()
@@ -163,7 +166,7 @@ class TestEndToEndWorkflow:
         with pytest.raises(Exception):
             curator._generate_track_list("test", 5)
     
-    def test_config_validation_integration(self, temp_dir):
+    def test_config_validation_integration(self, temp_dir: str) -> None:
         """Test config validation in integration."""
         from utils import validate_config
         
@@ -176,7 +179,7 @@ class TestEndToEndWorkflow:
         assert is_valid is True
         
         # Invalid config
-        invalid_config = {"GEMINI": {}}
+        invalid_config: dict[str, object] = {"GEMINI": {}}
         is_valid, error = validate_config(invalid_config)
         assert is_valid is False
         assert error is not None

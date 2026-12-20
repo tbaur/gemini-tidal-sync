@@ -21,10 +21,10 @@ SOURCES := $(wildcard $(ROOT)/*.py)
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev lock lint test audit check clean
+.PHONY: help dev lock lint typecheck test audit check clean
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-7s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-9s %s\n", $$1, $$2}'
 
 dev: $(DEV_STAMP) ## Build .venv with the pinned tools and the runtime packages
 
@@ -56,6 +56,10 @@ lint: dev ## flake8 and pylint: syntax errors, undefined names, and other errors
 		--extend-exclude=.venv
 	cd "$(ROOT)" && "$(VENV)/bin/pylint" --disable=all --enable=E,F --score=n $(notdir $(SOURCES))
 
+# The settings, and the files it checks, are in pyproject.toml.
+typecheck: dev ## mypy --strict on the tool and the tests
+	cd "$(ROOT)" && "$(VENV)/bin/mypy"
+
 test: dev ## pytest with coverage
 	cd "$(ROOT)" && "$(PYTHON)" -m pytest --cov=. --cov-report=xml --cov-report=term-missing
 
@@ -63,7 +67,7 @@ audit: dev ## pip-audit the pinned tools and the runtime packages
 	"$(VENV)/bin/pip-audit" --progress-spinner off --strict --require-hashes --disable-pip -r "$(ROOT)/requirements-dev.txt"
 	"$(VENV)/bin/pip-audit" --progress-spinner off --strict -r "$(ROOT)/requirements.txt"
 
-check: lint test ## lint and test
+check: lint typecheck test ## lint, typecheck and test
 
 clean: ## Remove .venv and caches
 	rm -rf "$(VENV)" "$(ROOT)/.pytest_cache" "$(ROOT)/.coverage" "$(ROOT)/coverage.xml" "$(ROOT)/htmlcov"

@@ -40,7 +40,7 @@ def _run_security_command(args: list, input_data: Optional[str] = None) -> tuple
         cmd = ["security"] + args
         result = subprocess.run(
             cmd,
-            input=input_data.encode() if input_data else None,
+            input=input_data,
             capture_output=True,
             text=True,
             timeout=10,
@@ -56,6 +56,17 @@ def _run_security_command(args: list, input_data: Optional[str] = None) -> tuple
     except Exception as e:
         logger.error(f"Error running security command: {e}")
         return False, str(e)
+
+def _security_line(args: list[str]) -> str:
+    """One command line for `security -i`, with every argument quoted.
+
+    Each argument goes in double quotes, with backslashes and double quotes
+    escaped. A line break cannot be quoted, so it is refused.
+    """
+    if any("\n" in arg or "\r" in arg for arg in args):
+        raise ValueError("a keychain value cannot contain a line break")
+    quoted = ('"' + arg.replace("\\", "\\\\").replace('"', '\\"') + '"' for arg in args)
+    return " ".join(quoted) + "\n"
 
 def store_secret(key: str, value: str, account: str = "default") -> bool:
     """
@@ -84,14 +95,20 @@ def store_secret(key: str, value: str, account: str = "default") -> bool:
         "-a", full_account
     ])
     
-    # Add new item
-    success, _ = _run_security_command([
-        "add-generic-password",
-        "-s", KEYCHAIN_SERVICE,
-        "-a", full_account,
-        "-w", value,
-        "-U"  # Update if exists
-    ])
+    # Add new item. The command goes to `security -i` on stdin: as an argument,
+    # the secret would show in the process list, which every account can read.
+    try:
+        command = _security_line([
+            "add-generic-password",
+            "-s", KEYCHAIN_SERVICE,
+            "-a", full_account,
+            "-w", value,
+            "-U",  # Update if exists
+        ])
+    except ValueError as e:
+        logger.error(f"Failed to store secret in keychain: {key}: {e}")
+        return False
+    success, _ = _run_security_command(["-i"], input_data=command)
     
     if success:
         logger.debug(f"Stored secret in keychain: {key}")

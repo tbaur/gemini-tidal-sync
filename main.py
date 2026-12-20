@@ -54,7 +54,7 @@ from spinner import Spinner
 from metrics import MetricsCollector
 from keychain_utils import (
     get_secret, store_secret, get_tidal_session, store_tidal_session,
-    migrate_secrets_from_config, delete_secret
+    migrate_secrets_from_config, delete_secret, delete_tidal_session
 )
 
 logger = None  # Will be initialized in main()
@@ -1159,7 +1159,7 @@ def main():
             # Clear Keychain secrets
             if sys.platform == "darwin":
                 delete_secret("GEMINI_API_KEY")
-                delete_secret("tidal_session", account="tidal")
+                delete_tidal_session()
                 logger.info("Cleared secrets from Keychain")
             
             # Remove config and cache files

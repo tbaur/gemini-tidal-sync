@@ -42,7 +42,7 @@ echo -e "${CYAN}Creating application home at ${INSTALL_DIR}...${RESET}"
 mkdir -p "$INSTALL_DIR"
 
 # 3. Deploy Source Code
-REQUIRED_FILES=("main.py" "tidal_engine.py" "constants.py" "utils.py" "spinner.py" "metrics.py" "keychain_utils.py")
+REQUIRED_FILES=("main.py" "tidal_engine.py" "constants.py" "utils.py" "spinner.py" "metrics.py" "keychain_utils.py" "requirements.txt")
 MISSING_FILES=()
 
 for file in "${REQUIRED_FILES[@]}"; do
@@ -239,7 +239,8 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-"$INSTALL_DIR/.venv/bin/pip" install google-genai tidalapi --quiet
+# The versions in requirements.txt are the ones CI tests.
+"$INSTALL_DIR/.venv/bin/pip" install -r "$INSTALL_DIR/requirements.txt" --quiet
 if [ $? -ne 0 ]; then
     echo -e "${RED}Error: Failed to install runtime dependencies${RESET}"
     exit 1

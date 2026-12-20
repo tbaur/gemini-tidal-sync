@@ -55,7 +55,8 @@ from spinner import Spinner
 from metrics import MetricsCollector
 from keychain_utils import (
     get_secret, store_secret, get_tidal_session, store_tidal_session,
-    migrate_secrets_from_config, delete_secret, delete_tidal_session
+    migrate_secrets_from_config, delete_secret, delete_tidal_session,
+    get_gemini_api_key, delete_gemini_api_key, GEMINI_KEY,
 )
 
 if TYPE_CHECKING:
@@ -979,18 +980,23 @@ def load_or_create_config() -> Dict[str, object]:
         # Migrate secrets from config.json to Keychain if they exist
         if sys.platform == "darwin":
             migrate_secrets_from_config(config)
-            # Clean up secrets from config after migration
+            # Remove a secret from config.json only once Keychain returns it.
+            # If the Keychain write failed, the copy in config.json is the only one.
             config_updated = False
             gemini_cfg = config.get("GEMINI")
             if isinstance(gemini_cfg, dict) and "API_KEY" in gemini_cfg:
-                gemini_cfg.pop("API_KEY", None)
-                config_updated = True
+                config_key = gemini_cfg.get("API_KEY")
+                if isinstance(config_key, str) and get_gemini_api_key() == config_key:
+                    gemini_cfg.pop("API_KEY", None)
+                    config_updated = True
             tidal_cfg = config.get("TIDAL")
             if isinstance(tidal_cfg, dict) and "SESSION_DATA" in tidal_cfg:
                 session_data = tidal_cfg.get("SESSION_DATA", {})
                 if session_data and isinstance(session_data, dict) and session_data.get("access_token"):
-                    tidal_cfg["SESSION_DATA"] = {}
-                    config_updated = True
+                    stored_session = get_tidal_session()
+                    if stored_session and stored_session.get("access_token") == session_data.get("access_token"):
+                        tidal_cfg["SESSION_DATA"] = {}
+                        config_updated = True
             # Save cleaned config if it was updated
             if config_updated:
                 try:
@@ -1003,7 +1009,7 @@ def load_or_create_config() -> Dict[str, object]:
         
         # Load secrets from Keychain into config dict for validation/use
         if sys.platform == "darwin":
-            stored_key = get_secret("GEMINI_API_KEY")
+            stored_key = get_gemini_api_key()
             if stored_key:
                 _config_section(config, "GEMINI")["API_KEY"] = stored_key
             else:
@@ -1202,7 +1208,8 @@ def main() -> None:
             print(f"{DIM}Value is not printed. Use Keychain Access to view it.{RESET}")
         
         elif args.keychain_cmd == "delete":
-            if delete_secret(args.key):
+            deleted = delete_gemini_api_key() if args.key == GEMINI_KEY else delete_secret(args.key)
+            if deleted:
                 print(f"{GREEN}✓{RESET} Secret '{args.key}' deleted from Keychain")
                 logger.info(f"Deleted secret: {args.key}")
             else:
@@ -1232,7 +1239,7 @@ def main() -> None:
         try:
             # Clear Keychain secrets
             if sys.platform == "darwin":
-                delete_secret("GEMINI_API_KEY")
+                delete_gemini_api_key()
                 delete_tidal_session()
                 logger.info("Cleared secrets from Keychain")
             

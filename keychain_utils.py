@@ -282,6 +282,48 @@ def delete_tidal_session() -> None:
         delete_secret(f"tidal_{field}", account=TIDAL_ACCOUNT)
     delete_secret(LEGACY_TIDAL_SESSION_KEY, account=TIDAL_ACCOUNT)
 
+# The Keychain item for the Gemini API key. Older versions migrated the key
+# from config.json under the lowercase name, which the tool never read.
+GEMINI_KEY = "GEMINI_API_KEY"
+LEGACY_GEMINI_KEY = "gemini_api_key"
+
+
+def get_gemini_api_key() -> Optional[str]:
+    """
+    Get the Gemini API key from Keychain.
+
+    A key that an older migration stored under the lowercase name is moved to
+    the name the tool reads, so it is not lost.
+
+    Returns:
+        The API key, or None if Keychain has none
+    """
+    api_key = get_secret(GEMINI_KEY)
+    if api_key:
+        return api_key
+    legacy = get_secret(LEGACY_GEMINI_KEY)
+    if not legacy:
+        return None
+    if store_secret(GEMINI_KEY, legacy):
+        delete_secret(LEGACY_GEMINI_KEY)
+        logger.info("Moved the Gemini API key to its Keychain name")
+    return legacy
+
+
+def delete_gemini_api_key() -> bool:
+    """
+    Delete the Gemini API key from Keychain, under both its names.
+
+    The old name has to go too, or the next run would move it back.
+
+    Returns:
+        True if a key was deleted under either name
+    """
+    deleted = delete_secret(GEMINI_KEY)
+    deleted_legacy = delete_secret(LEGACY_GEMINI_KEY)
+    return deleted or deleted_legacy
+
+
 def migrate_secrets_from_config(config: Mapping[str, object]) -> bool:
     """
     Migrate secrets from config.json to Keychain.
@@ -303,7 +345,7 @@ def migrate_secrets_from_config(config: Mapping[str, object]) -> bool:
     if isinstance(gemini, dict) and "API_KEY" in gemini:
         api_key = gemini.get("API_KEY")
         if isinstance(api_key, str) and len(api_key) >= 10:
-            if store_secret("gemini_api_key", api_key):
+            if store_secret(GEMINI_KEY, api_key):
                 migrated = True
                 logger.info("Migrated Gemini API key to Keychain")
     

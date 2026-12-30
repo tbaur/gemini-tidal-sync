@@ -5,6 +5,13 @@ onward this file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) based on
 [Conventional Commits](https://www.conventionalcommits.org). See [RELEASING.md](RELEASING.md).
 
+## [2.0.6](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.5...v2.0.6) (2026-12-30)
+
+
+### Bug Fixes
+
+* bump google-genai from 3.11.1 to 3.12.0 ([#29](https://github.com/tbaur/gemini-tidal-sync/issues/29)) ([26b25ab](https://github.com/tbaur/gemini-tidal-sync/commit/26b25ab060d20ed0f8cc56755200b6c64c4b6f7c))
+
 ## [2.0.5](https://github.com/tbaur/gemini-tidal-sync/compare/v2.0.4...v2.0.5) (2026-12-20)
 
 
